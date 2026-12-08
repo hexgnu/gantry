@@ -1,0 +1,41 @@
+// Worked example referenced by docs/spec/pipeline-spec.md §5.
+// NOTE: GSL syntax is not yet implemented/parseable — this file documents
+// the target syntax for gantry-lang's grammar work, per ADR-0010's choice
+// of insurance underwriting/claims as the v1 beachhead vertical.
+
+fact Claim(claim_id: Str, policy_id: Str, amount: Decimal, loss_type: Str)
+fact Policy(policy_id: Str, state: Str, coverage_limit: Decimal, status: Str)
+
+rule HighValueClaim(claim_id) :-
+    Claim(claim_id, _, amount, _),
+    amount > 50000.
+
+rule ActivePolicyClaim(claim_id, policy_id) :-
+    Claim(claim_id, policy_id, _, _),
+    Policy(policy_id, _, _, "active").
+
+constraint WithinCoverageLimit(claim_id) :-
+    Claim(claim_id, policy_id, amount, _),
+    Policy(policy_id, _, limit, _),
+    amount <= limit.
+
+optimize AssignAdjuster(claim_id, adjuster_id) :-
+    choice adjuster_id in licensed_adjusters(claim_id),
+    prefer specialty_match(claim_id, adjuster_id).
+
+policy ClaimRouting {
+  hit_policy: Priority
+  input:  HighValueClaim, WithinCoverageLimit, ActivePolicyClaim
+  output: route
+
+  row 1: HighValueClaim=true,  WithinCoverageLimit=false            -> route = "deny"
+  row 2: HighValueClaim=true,  WithinCoverageLimit=true             -> route = "manual_review"
+  row 3: HighValueClaim=false, WithinCoverageLimit=true,
+         ActivePolicyClaim=true                                     -> route = "auto_approve"
+  row 4: default                                                    -> route = "manual_review"
+}
+
+invariant NoApprovalWithoutActivePolicy:
+    forall claim_id.
+      ClaimRouting(claim_id).route == "auto_approve"
+      -> ActivePolicyClaim(claim_id).

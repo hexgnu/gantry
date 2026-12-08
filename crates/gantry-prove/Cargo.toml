@@ -1,0 +1,12 @@
+[package]
+name = "gantry-prove"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gantry-core.workspace = true
+
+# Prove stage bridges to Lean 4 via subprocess at v0 (ADR-0007) — no Lean FFI crate dep yet;
+# Lean-Rust interop is flagged as the highest-risk dependency in docs/research/competitive-landscape.md §3.

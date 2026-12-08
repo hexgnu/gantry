@@ -1,0 +1,12 @@
+[package]
+name = "gantry-solve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gantry-core.workspace = true
+
+# FFI-heavy crate (ADR-0008) — Clingo (ASP) + Z3/cvc5 (SMT) bindings land here once the
+# solve-stage build starts (ADR-0005). Intentionally no clingo-rs/z3/cvc5-rs deps yet.
