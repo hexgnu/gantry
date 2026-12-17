@@ -1,7 +1,7 @@
 # ADR-0010: Beachhead Vertical — Insurance Underwriting & Claims
 
 ## Status
-Proposed
+Superseded by [ADR-0024](0024-beachhead-vertical-telecom.md)
 
 ## Context
 ADR-0009 deferred the specific regulated-vertical choice (financial

@@ -1,7 +1,8 @@
 # ADR-0001: Record Architecture Decisions
 
 ## Status
-Accepted
+Accepted — Amended by [ADR-0015](0015-amended-by-status-value.md) (added
+a 5th status value, "Amended by ADR-XXXX")
 
 ## Context
 Gantry is a greenfield company and codebase. Early decisions — language choice,
@@ -17,7 +18,10 @@ numbered sequentially, following the Michael Nygard format: Status, Context,
 Decision, Consequences. Each ADR is immutable once Accepted — a changed mind
 gets a new ADR that supersedes the old one, not an edit.
 
-Status values: `Proposed`, `Accepted`, `Superseded by ADR-XXXX`, `Rejected`.
+Status values: `Proposed`, `Accepted`, `Superseded by ADR-XXXX`,
+`Amended by ADR-XXXX` (see [ADR-0015](0015-amended-by-status-value.md):
+core decision stands, a later ADR added/changed a real binding
+constraint), `Rejected`.
 
 ## Consequences
 - Every non-trivial, hard-to-reverse technical or GTM decision gets an ADR

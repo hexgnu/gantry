@@ -1,7 +1,7 @@
 # ADR-0008: Cargo Workspace Layout
 
 ## Status
-Proposed
+Superseded by [ADR-0021](0021-dune-workspace-layout.md)
 
 ## Context
 Four independently-testable pipeline stages (ADR-0004–0007), a shared IR

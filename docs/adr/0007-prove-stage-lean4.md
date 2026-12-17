@@ -1,7 +1,7 @@
 # ADR-0007: Prove Stage — Lean 4 as the Trusted Proof Kernel
 
 ## Status
-Proposed
+Superseded by [ADR-0012](0012-drop-prove-lean4-stage.md)
 
 ## Context
 The entire differentiation thesis of Gantry versus "LLM + guardrails" or

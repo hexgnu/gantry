@@ -1,7 +1,18 @@
 # ADR-0004: Infer Stage — Incremental Datalog Engine (RETE-Style Matching), Built Native
 
 ## Status
-Proposed
+Proposed — Amended by [ADR-0013](0013-reasoning-agent-pluggable-backend.md)
+(from-scratch RETE commitment should be checked against existing
+incremental-Datalog-with-provenance options such as Soufflé/CozoDB before
+build start; see also the OCaml language note below). Genuinely an
+amendment, not a reversal, per [ADR-0015](0015-amended-by-status-value.md)'s
+own test: the semantics commitment (semi-naive evaluation + RETE-style
+incremental matching, stratified negation only) is unchanged; what's
+deprioritized is building that engine from scratch now, not the chosen
+semantics themselves. `specs/003-telecom-field-compliance`'s v1 scope
+(batch re-derivation, no incremental engine needed yet) doesn't reverse
+this ADR either — it's a feature deliberately scoped not to need this
+stage's full capability yet, not evidence this ADR's decision changed.
 
 ## Context
 The Infer stage derives new facts from a base fact set (e.g., LLM-extracted
@@ -22,6 +33,20 @@ implementation. It does have several Datalog-flavored crates (`ascent`,
 model for incremental evaluation, but none of these are drop-in "RETE
 engine" replacements, and CozoDB in particular is a full embedded database
 product, not a library to embed as a reasoning stage.
+
+## Language note (added post-ADR-0011)
+Every "Rust" reference in this ADR's Context/Decision/Consequences below
+predates [ADR-0011](0011-ocaml-as-primary-language.md), which moved the
+Infer stage to OCaml. Read "native Rust incremental Datalog evaluator" as
+"native OCaml," evaluated against the GADT-indexed grounding gate
+(`Term[Ungrounded] -> Term[Grounded]`, ADR-0011/ADR-0014) rather than
+against Rust's trait/ownership system. The semantics commitment below
+(semi-naive evaluation + RETE-style incremental matching, stratified
+negation only) is unaffected by the language switch — only the host
+language and the candidate libraries evaluated in a follow-up spike
+(`ascent`/`crepe`/`differential-dataflow` were Rust-specific and should be
+re-evaluated against OCaml-ecosystem equivalents, alongside the
+Soufflé/CozoDB revisit ADR-0013 already calls for) change.
 
 ## Decision
 Build a native Rust incremental Datalog evaluator for the Infer stage,

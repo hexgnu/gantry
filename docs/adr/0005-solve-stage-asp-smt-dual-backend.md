@@ -1,7 +1,17 @@
 # ADR-0005: Solve Stage — Dual Backend, ASP (Clingo) for Combinatorial Choice, SMT (Z3 + cvc5) for Theory-Laden Constraints
 
 ## Status
-Proposed
+Proposed — Amended by [ADR-0013](0013-reasoning-agent-pluggable-backend.md)
+(Solve is a pluggable, shelled-out boundary behind the typed grounding
+gate, not a from-scratch-build commitment; cvc5 deferral policy extended
+to the whole Solve boundary) and by
+[ADR-0023](0023-reasoning-backend-wire-contract.md), which specifically
+reverses this ADR's "we will need to author and maintain Rust FFI
+bindings to `libclingo` ourselves" sub-decision (see Decision below) in
+favor of subprocess CLI invocation (`clingo --outf=2`, `z3 -in`) — no FFI
+bindings are built. The ASP-vs-SMT dispatch semantics below (which this
+ADR's actual core decision is) are unaffected by either amendment; only
+the binding mechanism changed, twice.
 
 ## Context
 "Solve" problems arising from regulated-decision use cases split into two
@@ -24,6 +34,18 @@ bounded arithmetic awkwardly; SMT can encode small discrete choice via
 boolean/enum encodings) but produces worse solve times and worse
 counterexample/explanation quality than using the native tool, and
 explanation quality matters directly for the audit use case.
+
+## Language note (added post-ADR-0011/ADR-0013)
+"We will need to author and maintain Rust FFI bindings to `libclingo`
+ourselves" below predates [ADR-0011](0011-ocaml-as-primary-language.md)
+(OCaml core) and [ADR-0013](0013-reasoning-agent-pluggable-backend.md)
+(Solve is a pluggable, shelled-out boundary behind the typed gate, not a
+language-specific build commitment). In practice this means either an
+OCaml `ctypes` binding to `libclingo`/`z3`, a small Rust helper process
+the OCaml core drives over IPC, or direct subprocess invocation of the
+`clingo`/`z3` CLIs — ADR-0013 defers which, to be decided when this stage
+is actually built. The ASP/SMT dispatch semantics below are unaffected by
+the language/binding choice.
 
 ## Decision
 Solve stage ships two backends:

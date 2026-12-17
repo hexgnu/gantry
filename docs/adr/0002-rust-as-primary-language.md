@@ -1,7 +1,7 @@
 # ADR-0002: Rust as the Primary Implementation Language
 
 ## Status
-Proposed
+Superseded by [ADR-0011](0011-ocaml-as-primary-language.md)
 
 ## Context
 Gantry's core engine sits in the hot path between an LLM/agent and a

@@ -1,7 +1,7 @@
 # ADR-0003: Unified Specification Language Compiling to Infer/Solve/Decide/Prove
 
 ## Status
-Proposed
+Superseded by [ADR-0016](0016-unified-pipeline-dsl-v2.md)
 
 ## Context
 The four symbolic paradigms we want to offer — forward-chaining/Datalog

@@ -1,7 +1,7 @@
 # ADR-0006: Decide Stage — Native DMN-Inspired Policy/Decision Engine
 
 ## Status
-Proposed
+Superseded by [ADR-0017](0017-decide-stage-v2-structural-soundness.md)
 
 ## Context
 The Decide stage is where business/compliance policy logic lives — the
