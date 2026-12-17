@@ -1,30 +1,49 @@
-# Feature Specification: Telecom Field Compliance Checklist
+# Feature Specification: Telecom Field Compliance — Grounded Evidence Evaluation
 
 **Feature Branch**: `003-telecom-field-compliance`
 
-**Created**: 2026-12-17
+**Created**: 2026-12-17 · **Revised**: 2026-12-17 (same day, after real
+design-partner validation — see Revision Note below)
 
 **Status**: Draft
 
+**Revision note**: the original version of this spec (preserved in intent
+below, see Assumptions) was framed around computing a dynamic compliance
+checklist from scratch. Real validation same day showed that checklist
+rendering and compliance-document parsing are **already solved**,
+separately, by an existing field-service product and an existing content
+pipeline a design partner operates — Gantry building either would
+duplicate existing, working infrastructure. What that validation
+surfaced as genuinely open and unscoped: **given a specific compliance
+requirement and the evidence actually captured for it, determine whether
+that evidence satisfies the requirement, and if not, ground exactly
+why — citing the specific clause** — not "what's on the checklist," but
+"does this submission actually satisfy this requirement, and why or why
+not." That's the gap this revision targets: Gantry as a callable grounding/
+decide engine (via the MCP integration surface, ADR-0020) that an
+existing field-compliance app calls into for one evaluation, not a
+system that owns the checklist UI or the document-parsing pipeline
+itself.
+
 **Input**: User description (synthesized from design conversation,
-2026-12-17): "Guide a telecom field technician through compliance-bound
-installation/maintenance work. The technician starts a job with an
-initial set of known facts (job type, site type, equipment). As they work
-the job, they discover new facts on-site (an unexpected condition, a
-different equipment type than expected, a code violation found in
-existing wiring). Each new fact can change which compliance requirements
-now apply and what the technician must do next — a dynamic checklist, not
-a fixed one computed once at job start. v1 scope: batch re-derivation, not
-true real-time streaming — given a complete fact set for a point in the
-job, compute the full current checklist; re-run given an updated fact set,
-get a correctly different checklist. Out of scope for v1: a solver
-(ASP/Clingo) is not wired in unless real historical job data shows a case
-with genuine combinatorial choice among multiple valid next steps under a
-real constraint — if every case is 'here's what's required, no real
-choice,' Solve is not built for this MVP. This is the first real build
-under the telecom beachhead (ADR-0024), the first thing to actually use
-the grounding gate (ADR-0011/0018/0019) and the mandatory Decide-stage
-structural-soundness check (ADR-0017) end to end."
+2026-12-17, revised same day after real validation): "Given a telecom
+field-compliance requirement and the evidence a technician captured for
+it (photos, measurements, structured responses), determine whether that
+evidence satisfies the requirement — and if not, ground the specific
+reason in the applicable rule/clause, not a generic failure. Facts about
+a job accumulate incrementally as a technician works it; a requirement's
+evaluation must be re-derivable against the latest fact set, not
+computed once and frozen. v1 scope: batch re-derivation (recompute a
+requirement's evaluation on demand against a full fact set), not true
+real-time streaming. Out of scope for v1: a solver (ASP/Clingo) is not
+wired in unless real historical evaluation data shows a case with genuine
+combinatorial choice among multiple valid outcomes under a real
+constraint. This is the first real build under the telecom beachhead
+(ADR-0024), the first thing to actually use the grounding gate
+(ADR-0011/0018/0019) and the mandatory Decide-stage structural-soundness
+check (ADR-0017) end to end, called via the MCP integration surface
+(ADR-0020) from an existing field-compliance application rather than a
+UI Gantry owns itself."
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -320,18 +339,31 @@ LLM asked to proceed is constrained to that set rather than free-generating.
   sets, job/fact shapes) is telecom-specific and would need rescoping, but
   its architecture (grounding gate, batch Decide, conditional Solve) is
   vertical-agnostic by design (consistent with ADR-0024's own caveat).
-- Historical job data with known-correct outcomes, from Onevizion or a
-  carrier design partner, is required to satisfy SC-001/SC-002/SC-005.
-  This access is not yet confirmed as of this spec's writing — building
-  against synthetic scenarios can start in parallel, but this feature is
-  not considered validated until real data confirms it. The legal billing
-  review advisory relationship, raised earlier in this session's design
-  conversation, remains a candidate fallback source of real historical
-  decision data with ground truth, if telecom data access is slower to
-  arrive than the build.
+- Historical job data with known-correct outcomes, from a telecom design
+  partner, is required to satisfy SC-001/SC-002/SC-005. As of this
+  revision, real validation has occurred (same day) confirming a live
+  field-compliance product and a real compliance-document-derived
+  content set exist on the partner side — access to specific historical
+  evaluation records for this feature's own validation is a separate,
+  still-open question from that confirmation, not yet resolved. The legal
+  billing review advisory relationship remains a candidate fallback
+  source of real historical decision data with ground truth, if telecom
+  data access is slower to arrive than the build.
+- **Checklist rendering and compliance-document-to-structured-content
+  parsing are explicitly NOT this feature's job**, confirmed by the same
+  real validation — a design partner already operates working
+  infrastructure for both. This feature's scope is narrower and
+  downstream of both: given one requirement and the evidence captured for
+  it (however that evidence reached this system), evaluate and ground the
+  result. Building either checklist UI or document parsing here would
+  duplicate existing, working systems rather than fill a real gap.
 - "Compliance rule set" content (the actual codes/standards a telecom
-  field job must satisfy) is not sourced or encoded by this spec — that's
-  a design-partner-conversation input, not a specification question.
+  field job must satisfy, and the structured per-requirement content —
+  instructions, reference material, accept/reject criteria) is not
+  sourced or encoded by this spec — it is expected to arrive already
+  structured, from the design partner's existing content pipeline, via
+  whatever integration contract gets defined when this feature is
+  planned (not a specification question here).
 - Per FR-006/FR-008, this spec deliberately does not include: a
   from-scratch incremental Datalog engine, a job-scoped Solve-stage/ASP
   integration, or an LLM-reasoning-agent integration — note FR-006 (as
