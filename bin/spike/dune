@@ -10,3 +10,7 @@
  (name llm_ground)
  (libraries core unix yojson))
 
+(executable
+ (name decide_demo)
+ (libraries core decide unix))
+
