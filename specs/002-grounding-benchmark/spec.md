@@ -6,7 +6,34 @@
 
 **Status**: Draft
 
-**Input**: User description: "Build a repeatable evaluation harness that proves (or disproves) whether Gantry's symbolic grounding is fundamentally better than calling an LLM directly, across two axes: (1) the Infer axis — memory/temporal grounding, comparing the fact-grounding-log feature against LLM-only, RAG, and naive-key-value baselines — and (2) the Solve axis — combinatorial/optimization grounding, comparing an ASP/SMT-backed solver against LLM-only and LLM-writes-its-own-solver-code baselines, informed by published NPHardEval/OptiMUS results. Primary user is the Gantry team, needing a defensible numeric answer for build decisions and skeptical design partners/investors; secondary user is a technical evaluator at a prospective customer who needs to trust the result independently. Build on an existing, independently-maintained benchmark's task design and an existing, independently-maintained evaluation library rather than inventing either from scratch. Scope limited to the insurance beachhead vertical; no other verticals yet. Solve axis is specified but explicitly blocked on a Solve-stage tool that doesn't exist yet. Grading uses a four-way outcome taxonomy (True/False/Grey-true/Grey-false), mechanically checked against ground truth wherever possible. The Gantry condition's benchmark question shifts from 'can it remember/solve' to 'does it faithfully use the tool result it was given' — a distinct tool-trust metric."
+**Input**: User description (revised 2026-12-17 — rescoped from insurance
+to telecom per [ADR-0024](../../docs/adr/0024-beachhead-vertical-telecom.md);
+original insurance framing preserved in git history, not restated here):
+"Build a repeatable evaluation harness that proves (or disproves) whether
+Gantry's symbolic grounding is fundamentally better than calling an LLM
+directly, across two axes: (1) the Infer axis — memory/temporal
+grounding, comparing the fact-grounding-log feature against LLM-only,
+RAG, and naive-key-value baselines — and (2) the Solve axis —
+combinatorial/optimization grounding, comparing an ASP/SMT-backed solver
+against LLM-only and LLM-writes-its-own-solver-code baselines, informed
+by published NPHardEval/OptiMUS results. Primary user is the Gantry
+team, needing a defensible numeric answer for build decisions and
+skeptical design partners/investors; secondary user is a technical
+evaluator at a prospective telecom design partner who needs to trust the
+result independently. Build on an existing, independently-maintained
+benchmark's task design and an existing, independently-maintained
+evaluation library rather than inventing either from scratch. Scope
+limited to the telecom field-compliance beachhead vertical (job/
+technician/equipment facts, not claims); no other verticals yet. Solve
+axis is specified but explicitly blocked on a Solve-stage tool that
+doesn't exist yet. Grading uses a four-way outcome taxonomy (True/False/
+Grey-true/Grey-false), mechanically checked against ground truth wherever
+possible. The Gantry condition's benchmark question shifts from 'can it
+remember/solve' to 'does it faithfully use the tool result it was given'
+— a distinct tool-trust metric. Gantry itself is an integration layer
+called by an existing field-service platform (ADR-0020's MCP surface),
+not a system with its own UI — the benchmark evaluates the grounding
+layer's behavior, not a product experience."
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -16,7 +43,7 @@ The Gantry team needs to know, with real numbers rather than intuition, whether 
 
 **Why this priority**: This is the whole point of building a benchmark at all — without a result for at least one axis, there is nothing to show anyone, and no evidence to base the next investment decision on.
 
-**Independent Test**: Run the harness against a fixed set of insurance-claims scenarios with all four Infer-axis conditions (LLM-only, RAG, naive-key-value, Gantry fact log) using the same underlying model, and produce a report showing each condition's accuracy broken down by question type and scenario length — independently of whether the Solve axis or external-evaluator trust story exists yet.
+**Independent Test**: Run the harness against a fixed set of telecom field-compliance scenarios (job/technician/equipment facts, not claims) with all four Infer-axis conditions (LLM-only, RAG, naive-key-value, Gantry fact log) using the same underlying model, and produce a report showing each condition's accuracy broken down by question type and scenario length — independently of whether the Solve axis or external-evaluator trust story exists yet.
 
 **Acceptance Scenarios**:
 
@@ -28,7 +55,7 @@ The Gantry team needs to know, with real numbers rather than intuition, whether 
 
 ### User Story 2 - Make the result trustworthy to a skeptical outsider (Priority: P2)
 
-A technical evaluator at a prospective customer (for example, an insurance engineering lead) is asked to assess whether Gantry's grounding claim is real or marketing. They should be able to review the benchmark's methodology and per-scenario results and reach their own conclusion, rather than being asked to take the vendor's summary on faith.
+A technical evaluator at FieldOS (the field-service platform Gantry integrates with as a grounding layer — see ADR-0020/0024, specs/003) is asked to assess whether Gantry's grounding claim is real or marketing. They should be able to review the benchmark's methodology and per-scenario results and reach their own conclusion, rather than being asked to take the vendor's summary on faith.
 
 **Why this priority**: A benchmark the team runs on itself and reports only a headline number from is not more convincing than the architecture-diagram problem it's meant to solve. This priority is what turns the P1 result into something usable in a sales or fundraising conversation.
 
@@ -75,7 +102,7 @@ Once a Solve-stage tool exists, the team needs the equivalent numeric comparison
 - **FR-005**: The judgment-based (Grey-band) portion of grading MUST use an existing, independently-maintained evaluation library rather than a bespoke grading pipeline built from scratch for this feature.
 - **FR-006**: Every harness run MUST record which underlying model and model version was used, so results remain interpretable as models change over time.
 - **FR-007**: For every Gantry condition, the harness MUST additionally report a tool-trust/override rate — the rate at which the agent had access to a correct tool-provided answer but stated something inconsistent with it — reported separately from that condition's accuracy figure.
-- **FR-008**: All scenarios in this release MUST be grounded in the insurance-claims domain; scenarios from other verticals are explicitly out of scope for this release. **Stale per [ADR-0024](../../docs/adr/0024-beachhead-vertical-telecom.md) — the beachhead vertical is now telecom field compliance, not insurance. This FR, the Input description above, User Story 2's "insurance engineering lead" persona, and the Assumptions section below all need a rescoping pass before this spec is implemented; not done here, flagged so nobody builds an insurance-domain benchmark for a vertical the project already left.**
+- **FR-008**: All scenarios in this release MUST be grounded in the telecom field-compliance domain (job/technician/equipment facts, consistent with specs/003's grounded-evidence-evaluation scope) per [ADR-0024](../../docs/adr/0024-beachhead-vertical-telecom.md); scenarios from other verticals are explicitly out of scope for this release. (Rescoped from an original insurance-claims framing — see git history for that version.)
 - **FR-009**: For any outcome with a mechanically-checkable ground truth, re-running the harness against the same scenario and condition MUST produce the same classification every time.
 - **FR-010**: The harness's report MUST be reviewable by someone outside the company without further explanation from the team — methodology, the scenario set, and per-outcome classifications must all be inspectable, not just a summary score.
 - **FR-011**: The harness MUST define a Solve-axis comparison (LLM-only, LLM-writes-own-solver-code, Gantry solver-tool), using the same four-bucket taxonomy and an existing published benchmark's task design, structured so it is executable once a Solve-stage tool exists — execution itself is not required until that dependency exists.
@@ -106,5 +133,5 @@ Once a Solve-stage tool exists, the team needs the equivalent numeric comparison
 - A minimal naive-key-value baseline (current-value-only storage, no history) exists purely as a control to isolate what "having persistent state at all" buys you, separate from what time-travel/provenance buys on top of it.
 - "An existing, independently-maintained evaluation library" and "an existing, independently-published benchmark's task categories" (FR-004, FR-005) refer to the specific choices already settled in prior planning discussion for this feature's design phase — this spec records the requirement, not the specific product names, consistent with keeping implementation choices out of the specification itself.
 - The underlying LLM is held constant and version-pinned within a single run across all conditions, so the comparison isolates the memory/reasoning architecture rather than model quality; cross-run comparisons across different model versions are informational, not treated as apples-to-apples.
-- Insurance-claims scenarios are synthetic, programmatically generated with known ground truth — not drawn from real customer data, consistent with the fact-grounding-log feature's own demand-validation-stage scope.
+- Telecom field-compliance scenarios (job/technician/equipment facts) are synthetic, programmatically generated with known ground truth — not drawn from real FieldOS customer data, consistent with the fact-grounding-log feature's own demand-validation-stage scope. Real FieldOS evaluation data remains a future validation step (see specs/003's Assumptions), not a dependency of this harness being buildable.
 - The Solve-axis user story is specified in full now but is explicitly blocked on a Solve-stage tool that does not yet exist (see `docs/adr/0005-solve-stage-asp-smt-dual-backend.md`, status Proposed, amended by `docs/adr/0013-reasoning-agent-pluggable-backend.md` — Solve is now a pluggable, shelled-out boundary rather than a from-scratch-build commitment, which changes what "a Solve-stage tool exists" means architecturally but not this spec's requirement); this feature does not include building that tool.

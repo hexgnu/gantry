@@ -37,14 +37,20 @@ problem (don't let the field tech do the wrong thing) and a compliance-
 grounding problem (the thing that determines "wrong" is a code/
 regulation/installation standard), resolving the earlier either/or.
 
-**Open, not resolved by this ADR**: whether a specific conversation with
-Onevizion or a carrier has already named a decision with a concrete
-dollar or compliance consequence attached — the falsification test the
-adversarial panel proposed for this exact bet. This ADR records telecom
-as the working vertical on the strength of real, live relationships, not
-on the strength of that test having been run yet. Treat that
-conversation as the next concrete step, not a prerequisite already
-satisfied.
+**Partially resolved, same day**: real validation against Onevizion's
+FieldOS product (a field-technician/coordinator platform for telecom
+infrastructure inspection and closeout work) confirmed a named, measured
+consequence consistent with the adversarial panel's falsification test —
+see `specs/003-telecom-field-compliance/spec.md`'s Revision Note for the
+generic (non-confidential) shape of what was confirmed. Gantry's role is
+as an **integration layer into FieldOS** (called via the MCP surface,
+ADR-0020), not a system with its own field-technician-facing UI — FieldOS
+owns the checklist/evidence-capture product experience; Gantry's job is
+the grounding/decision layer underneath one specific, currently-unscoped
+piece of it. Confidential FieldOS/partner-specific content (compliance
+document contents, defect lists, effort estimates) is deliberately not
+reproduced in this repo — see the real source material, not duplicated
+here, if deeper context is needed.
 
 ## Decision
 Gantry's beachhead vertical is **telecom field compliance**: guiding
