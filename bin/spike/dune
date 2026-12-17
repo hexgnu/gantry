@@ -1,3 +1,8 @@
 (executable
  (name main)
  (libraries core unix))
+
+(executable
+ (name reasoning_demo)
+ (libraries reasoning_backend))
+
