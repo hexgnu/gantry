@@ -6,3 +6,7 @@
  (name reasoning_demo)
  (libraries reasoning_backend))
 
+(executable
+ (name llm_ground)
+ (libraries core unix yojson))
+
