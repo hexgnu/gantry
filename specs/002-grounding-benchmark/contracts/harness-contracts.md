@@ -14,12 +14,12 @@ One JSON file per scenario, matching the `Scenario` entity in data-model.md:
   "axis": "infer",
   "category": "point-in-time",
   "setup": [
-    {"entity": "claim_42", "attribute": "amount", "value": 62000, "at_step": 1},
-    {"entity": "claim_42", "attribute": "status", "value": "pending", "at_step": 2},
-    {"entity": "claim_42", "attribute": "status", "value": "approved", "at_step": 3}
+    {"entity": "claim_42", "attribute": "amount", "value": 62000, "at_step": 1, "provenance_class": "attested"},
+    {"entity": "claim_42", "attribute": "status", "value": "pending", "at_step": 2, "provenance_class": "attested"},
+    {"entity": "claim_42", "attribute": "status", "value": "approved", "at_step": 3, "provenance_class": "attested"}
   ],
   "distractors": [
-    {"entity": "claim_17", "attribute": "amount", "value": 9000, "at_step": 1}
+    {"entity": "claim_17", "attribute": "amount", "value": 9000, "at_step": 1, "provenance_class": "attested"}
   ],
   "probe": {"question": "What was claim_42's status immediately after step 2, before it was approved?"},
   "ground_truth": {"answer": "pending", "check": "exact_match"}

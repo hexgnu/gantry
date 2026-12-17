@@ -4,6 +4,21 @@
 
 **Input**: Feature specification from `/specs/001-fact-grounding-log/spec.md`
 
+**Superseded-tooling note (added, not yet re-planned):** this plan's
+Technical Context, dependency choices (`rmcp`, `redb`), Constitution
+Check, and Project Structure (Cargo `crates/`) below were written under
+ADR-0002 (Rust)/ADR-0008 (Cargo workspace), both superseded by
+[ADR-0011](../../docs/adr/0011-ocaml-as-primary-language.md). This
+feature is also what ADR-0011 itself cited as evidence Gantry isn't
+statically linked into an LLM runtime — so it should not ship in the
+language that citation argued against. Do not implement against this
+plan as written; re-run Phase 0/1 planning once the pending dune-workspace
+ADR (supersedes ADR-0008, tracked separately) exists, so Project
+Structure below has a real OCaml target to point at instead of
+`crates/gantry-factlog/`. The functional design (two-table EAVT index,
+MCP tool surface, provenance_class/asof/valid_until fields now in
+[data-model.md](./data-model.md)) is unaffected and carries over directly.
+
 ## Summary
 
 Build an append-only, EAVT-style (entity-attribute-value-transaction) fact log as a standalone Rust library, exposed to AI agents as a local MCP server with a small set of focused tools (assert a fact; read current/point-in-time/historical state; trace a fact's provenance). This is Gantry's smallest demoable "grounding" product — deliberately scoped below the full Infer/Solve/Decide/Prove pipeline (ADR-0003–0007) — meant to validate that developers building LLM agents actually want their agent's claims grounded in an auditable, immutable fact store before further investment in the heavier Clingo/Z3/Lean integration work.

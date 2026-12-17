@@ -12,8 +12,11 @@ A single, immutable assertion. Once written, never updated or deleted (FR-003).
 | `attribute` | string | The property being asserted (e.g. `amount`, `status`). |
 | `value` | structured value (string / number / bool / enum) | The asserted value. No free-text blobs — see spec Assumptions. |
 | `transaction_id` | integer, monotonically increasing | Assigned by the store at write time; defines total order (FR-002). |
+| `provenance_class` | enum: `measured` \| `attested` \| `derived` \| `llm_extracted` | **Added per [ADR-0012](../../docs/adr/0012-drop-prove-lean4-stage.md)**, required, not optional. Caller declares how this value was obtained — a human/sensor-measured value is trusted differently than an LLM-extracted one. v1 of this feature has no way to verify the caller's declared class is honest; it's a declared, not derived, field, same trust level as `caller_identity`. |
+| `asof` | datetime, caller-supplied | **Added per ADR-0012.** When the fact was true in the world — distinct from `transaction_id`'s assignment time, which is when the store *learned* it. For most calls these coincide (the fact log doesn't yet support true backdated assertion, so `asof` defaults to assertion time unless the caller has a real reason to differ) but the field exists now so a future caller asserting "this was true as of last Tuesday" doesn't require a schema migration. |
+| `valid_until` | datetime, optional | **Added per ADR-0012.** If set, the fact is considered stale for grounding purposes after this time even if it's still the latest `transaction_id` for its `(entity, attribute)` — the mechanism this feature needs so a consumer (e.g. Infer-stage grounding, ADR-0011) can refuse to treat an expired fact as current. Full staleness-check semantics belong to the pending provenance/validity-window ADR (tracked as ADR-0018); this field is the minimal schema hook for it. |
 
-**Validation rules**: `entity`, `attribute` non-empty; `transaction_id` assigned only by the store, never caller-supplied; a `Fact` row is write-once — there is no update or delete code path, by construction (FR-003).
+**Validation rules**: `entity`, `attribute`, `provenance_class` non-empty; `transaction_id` assigned only by the store, never caller-supplied; a `Fact` row is write-once — there is no update or delete code path, by construction (FR-003).
 
 **Lifecycle**: A `Fact` is *current* for its `(entity, attribute)` pair until a newer `Fact` with a higher `transaction_id` exists for the same pair, at which point it becomes *superseded* — but remains stored and retrievable (FR-006). It never transitions to any other state (no "deleted," no "archived").
 
@@ -49,9 +52,17 @@ Fact (0..1) ──supersedes──> (0..1) Fact        [same entity+attribute, e
 
 ## Storage shape (informs `gantry-factlog`, not prescriptive beyond this feature)
 
-Two `redb` tables, per [research.md](./research.md):
+**Language/tooling note**: the storage engine and MCP SDK choices in
+[research.md](./research.md) were made under ADR-0002 (Rust) and are
+superseded by [ADR-0011](../../docs/adr/0011-ocaml-as-primary-language.md)
+(OCaml) — research.md flags this and needs its own Phase-0 research pass
+for OCaml-ecosystem equivalents before implementation starts. The shape
+below (two tables, EAVT-ordered fact index + transaction log) is the part
+of the design that's storage-engine-agnostic and still holds regardless
+of which OCaml library backs it:
 
-- **Fact index** — key `(entity, attribute, transaction_id)`, value `value`. Sorted key order gives "latest per (entity, attribute)" and full-history queries directly from a range scan.
+- **Fact index** — key `(entity, attribute, transaction_id)`, value
+  `(value, provenance_class, asof, valid_until)`.
 - **Transaction log** — key `transaction_id`, value `(timestamp, caller_identity)`.
 
 "Current state of entity" (FR-004) = for each attribute present in the fact index under that entity, take the row with the highest `transaction_id`.

@@ -1,5 +1,25 @@
 # Phase 0 Research: Fact Grounding Log
 
+**Superseded-tooling note (added, not yet re-researched):** every decision
+below was made under ADR-0002 (Rust) and its FFI-isolation reasoning
+(ADR-0008). [ADR-0011](../../docs/adr/0011-ocaml-as-primary-language.md)
+supersedes ADR-0002; these specific library choices (`rmcp`, `redb`) are
+Rust-only and don't carry over. This file's *decisions* (two-table EAVT
+index, `redb`-style ACID single-writer serialization, stdio transport,
+explicit `caller_identity` param) are still right — only the concrete
+Rust crates need OCaml-ecosystem replacements, which deserves its own
+real Phase-0 research pass (alternatives considered, rationale), not a
+guess substituted here. Candidates worth starting that research from, not
+yet evaluated with the rigor the original decisions below got:
+- **Storage**: `irmin` (OCaml-native, Git-like immutable/branching store —
+  notably close in spirit to this feature's append-only, never-mutate
+  design) or `ocaml-lmdb` (FFI, breaks the zero-FFI property `redb` gave
+  for the reason stated below).
+- **MCP SDK**: no confirmed mature official OCaml MCP SDK as of this
+  writing — needs its own check before assuming one exists; hand-rolled
+  JSON-RPC-over-stdio (rejected below for Rust, for a reason that still
+  holds) may be forced rather than chosen if no SDK exists.
+
 ## MCP SDK choice
 
 **Decision**: Use the official Rust MCP SDK, `rmcp` (`modelcontextprotocol/rust-sdk`), currently v3.6.0 (released 2026-10-20), tokio-based, implementing the stable MCP 2026-07-28 spec while remaining compatible with 2025-11-25 and earlier.
