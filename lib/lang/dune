@@ -1,0 +1,5 @@
+(library
+ (name lang)
+ (libraries core)
+ (flags
+  (:standard -warn-error +8)))

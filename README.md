@@ -63,13 +63,18 @@ see ADR-0024 for why a live relationship beat it.
   space, and key risks. **Same caveat — insurance-specific, and §3's
   build-vs-adopt analysis is Rust-crate-specific, predating ADR-0011's
   OCaml switch.**
-- `crates/` — still the pre-OCaml-switch Cargo workspace layout (ADR-0008,
-  superseded). The actual target layout is now
-  [ADR-0021](docs/adr/0021-dune-workspace-layout.md)'s dune workspace
-  (`lib/core` · `lib/lang` · `lib/infer` · `lib/decide` ·
-  `lib/reasoning_backend` · `lib/factlog` · `lib/mcp` · `bin/cli`);
-  `crates/` is removed once that structure is scaffolded. Current
-  `crates/` content is doc-comment stubs only, no logic.
+- `lib/` / `bin/` — the dune workspace per
+  [ADR-0021](docs/adr/0021-dune-workspace-layout.md) (`lib/core` ·
+  `lib/lang` · `lib/infer` · `lib/decide` · `lib/reasoning_backend` ·
+  `lib/factlog` · `lib/mcp` · `bin/cli`), superseding the pre-OCaml-switch
+  Cargo workspace (ADR-0008, removed). `lib/core`, `lib/decide`, and
+  `lib/reasoning_backend` hold real spike logic; the rest are
+  doc-comment stubs awaiting their feature (`lib/factlog` is spec 001,
+  `lib/infer`'s `ground`/`is_current` currently lives in `lib/core` as a
+  pre-ADR-0021 spike, not yet moved).
+- `bin/spike/` — throwaway spikes validating specific ADR claims against
+  real compilers/solvers/models, not the production pipeline binary
+  (that's `bin/cli`).
 - `examples/` — worked GSL programs (currently illustrative of target
   syntax, not yet parseable — see `insurance_claim_routing.gsl`).
 

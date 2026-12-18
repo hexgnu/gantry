@@ -1,0 +1,3 @@
+(executable
+ (name main)
+ (libraries infer reasoning_backend decide))

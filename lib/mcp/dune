@@ -1,0 +1,5 @@
+(library
+ (name mcp)
+ (libraries infer decide factlog)
+ (flags
+  (:standard -warn-error +8)))
