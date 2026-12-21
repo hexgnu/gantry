@@ -1,0 +1,21 @@
+{
+  "name": "gantry-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Thin MCP protocol shim fronting the real bin/mcp OCaml binary (specs/001-fact-grounding-log). Owns MCP protocol/transport/framing only -- no fact-log business logic, per contracts/mcp-wire.md.",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test": "node --test 'dist/tests/**/*.test.js'"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "@types/node": "^22.0.0"
+  }
+}

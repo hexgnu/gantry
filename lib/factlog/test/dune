@@ -1,0 +1,5 @@
+(test
+ (name test_factlog)
+ (libraries core factlog qcheck unix)
+ (flags
+  (:standard -warn-error +8)))
