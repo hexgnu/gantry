@@ -110,6 +110,35 @@ let evaluate ~(rule_set_version : string) ~(evaluated_at : float) (req : require
             (Printf.sprintf "%s has unrecognized value %S for %s, expected a boolean" evidence_kind
                (Core.string_of_value other) entity))
 
+(* FR-009: a diff between two evaluations of the same requirement must
+   be classified as fact-driven, rule-set-version-driven, or
+   expiry-driven -- never conflated. A pure comparison over two already-
+   produced calls' inputs/outputs: it needs neither persistence nor
+   spec 001, since the caller already holds both evidence lists. *)
+type diff_cause =
+  | Rule_set_version_driven
+  | Expiry_driven
+  | Fact_driven
+
+let evidence_content (ev : evidence) : (string * string * Core.value) list =
+  List.map (fun (fact, _) -> (Core.fact_entity fact, Core.fact_attribute fact, Core.fact_value fact)) ev
+  |> List.sort compare
+
+let classify_diff ~(first : verdict * evidence) ~(second : verdict * evidence) : diff_cause =
+  let v1, ev1 = first and v2, ev2 = second in
+  if v1.rule_set_version <> v2.rule_set_version then Rule_set_version_driven
+  else if evidence_content ev1 = evidence_content ev2 then
+    let any_expired_between =
+      List.exists
+        (fun (fact, _) ->
+          match Core.is_current fact v1.evaluated_at, Core.is_current fact v2.evaluated_at with
+          | Ok _, Error (Core.Stale_since _) -> true
+          | _ -> false)
+        ev1
+    in
+    if any_expired_between then Expiry_driven else Fact_driven
+  else Fact_driven
+
 let describe (v : verdict) : string =
   match v.outcome with
   | Compliant -> Printf.sprintf "COMPLIANT (%s, rule-set %s)" v.clause v.rule_set_version

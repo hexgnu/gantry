@@ -1,0 +1,11 @@
+(test
+ (name test_decide)
+ (libraries core decide)
+ (flags
+  (:standard -warn-error +8)))
+
+(test
+ (name test_decide_qcheck)
+ (libraries core decide qcheck)
+ (flags
+  (:standard -warn-error +8)))

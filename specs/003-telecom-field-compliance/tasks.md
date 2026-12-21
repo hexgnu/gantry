@@ -43,10 +43,10 @@ description: "Task list for 003-telecom-field-compliance"
 - [X] T010 [US1] Conflicting evidence for the same `(entity, attribute)` returns `Cannot_evaluate`, never "first one wins" (a real bug found and fixed this session, regression-covered by `bin/spike/decide_demo.ml` case 6).
 - [X] T011 [US1] Evidence for the wrong entity is correctly ignored, never satisfies the requirement (a real bug found and fixed this session, regression-covered by case 5).
 - [X] T012 [US1] Grounding failures (missing field) are routed to review and never silently proceed, verified by `bin/spike/decide_demo.ml` case 4 and `bin/spike/main.ml`.
-- [ ] T013 [US1] **Real gap, not yet done**: wire `bin/spike/main.ml`'s and `bin/spike/decide_demo.ml`'s six cases (especially the two adversarial regressions, T010/T011) into `dune runtest` as real, CI-runnable tests — not hand-run demos whose output is eyeballed. research.md's own Testing strategy section names this as the recommended next step; nothing currently stops the two adversarial fixes from silently regressing if `decide.ml` changes, since they only live in a manually-invoked executable.
-- [ ] T013b [US1/US2] **Real gap found this analysis pass, not yet done**: FR-009 requires a diff between two evaluations of the same requirement to be classified as fact-driven, rule-set-version-driven, or expiry-driven, and states these "MUST NOT be conflated." Nothing anywhere does this classification — `Decide.evaluate` is single-shot and stateless by design (plan.md's Storage section), and quickstart.md Scenario C's "the verdict flipped"/"didn't flip" observations are eyeballed by a human reading two JSON outputs, not something a caller (e.g. a future technician-facing UI) can rely on programmatically. Add a comparison function taking both calls' `(verdict, evidence, rule_set_version, evaluated_at)` and classifying the cause: `rule_set_version` differs → rule-set-driven; same `rule_set_version` and same evidence content but a fact that was current at the first `evaluated_at` is stale by the second → expiry-driven; otherwise → fact-driven. This is a pure comparison over two already-produced calls' inputs/outputs, not a new persistence/stateful requirement — it doesn't depend on spec 001 the way US2's AC3 does, since the caller already has both evidence sets in hand (it's the one re-passing them).
+- [X] T013 [US1] `lib/decide/test/test_decide.ml` (`dune runtest lib/decide`) wires the six cases into real assertions, including both adversarial regressions. Verified by mutation: reintroducing the entity-blind lookup makes this test fail with `Failure("FAILED: regression: matching attribute, wrong entity...")`, exit code 2 — confirmed it actually catches the regression, not just that it exists.
+- [X] T013b [US1/US2] `Decide.classify_diff`/`Decide.diff_cause` implemented in `lib/decide/decide.ml`/`.mli` — a pure comparison over two `(verdict, evidence)` pairs, needing neither persistence nor spec 001. Covers all three causes (rule-set-version-driven, expiry-driven via re-checking `Core.is_current` at both timestamps, fact-driven as the residual case), tested in `test_decide.ml`.
 
-**Checkpoint**: User Story 1 is real today for every case except T013's test-formalization gap.
+**Checkpoint**: User Story 1 is real today, including a real regression-test suite (T013) -- verified by mutation, not just present.
 
 ---
 
@@ -81,9 +81,9 @@ These are real, named shortfalls against ADRs this feature depends on — but ea
 
 ---
 
-## Phase 7: Polish (the one real near-term task beyond T013)
+## Phase 7: Polish
 
-- [ ] T016 [P] Add property-based tests (e.g. `qcheck`) over `Decide.evaluate`'s boundary cases (exact-equality clearance, conflicting evidence, wrong entity, unparseable/missing values) once T013's `dune runtest` wiring exists — research.md's Testing strategy names this as the recommended follow-up to T013, not a replacement for it.
+- [X] T016 [P] `lib/decide/test/test_decide_qcheck.ml` (`qcheck`, installed this session) — 4 properties, ~1000 generated cases total: the verdict always tracks `decimal_compare`'s sign, wrong-entity evidence never satisfies, conflicting evidence is always `Cannot_evaluate`, non-numeric values never crash or coerce. Verified by mutation: reintroducing the entity-blind lookup gets a shrunk counterexample `(0, "", "a")` and exit code 1.
 - [ ] T017 Once real historical validation data arrives (SC-001/SC-002/SC-005, still open per spec.md's own Assumptions), re-run quickstart.md's scenarios against it and record the three-way disposition SC-001 requires (match / named rule-gap / partner's own historical non-compliance). Separately, also run SC-004's distinct mechanical check against that same data: scan for two or more cases with *identical* grounded evidence for the same requirement that recorded *different* compliant determinations — if even one is found, that's the signal (per FR-006) to scope User Story 3 in; this is its own specific query against the historical data, not folded into SC-001's three-way disposition. Neither check is actionable until that data exists, tracked here so neither is forgotten once it does.
 
 ---
@@ -91,12 +91,12 @@ These are real, named shortfalls against ADRs this feature depends on — but ea
 ## Dependencies & Execution Order
 
 - Phases 1-2 (Setup/Foundational): done, verified.
-- Phase 3 (US1): done except T013, which should happen before T016 (can't property-test what isn't in a test runner yet).
+- Phase 3 (US1): done, including T013/T013b.
 - Phase 4 (US2): done for everything in this feature's control; the one remaining acceptance scenario is a cross-feature dependency on 001, not a task here.
 - Phase 5 (US3): correctly empty.
 - Phase 6: explicitly not tasks — tracked as named dependencies/deferrals, re-visit when their blockers clear.
-- Phase 7: T013 → T016; T017 whenever its external dependency (real data) arrives.
+- Phase 7: T013/T016 done; T017 whenever its external dependency (real data) arrives.
 
 ## Implementation Strategy
 
-**There is no MVP-to-build here — the MVP is already built and verified.** The only thing actually left to *do* right now is T013 (formalize the existing spike demos as real, regression-proof tests), optionally followed by T016. Everything else in this document is either already done, correctly not built (US3), or blocked on a dependency outside this feature (US2's AC3, Phase 6's five items, T017).
+**There is no MVP-to-build here — the MVP is already built and verified, including a real regression-test suite (T013/T013b/T016).** Everything else in this document is either already done, correctly not built (US3), or blocked on a dependency outside this feature (US2's AC3, Phase 6's five items, T017).

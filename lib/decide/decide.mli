@@ -27,3 +27,12 @@ type evidence = (Core.grounded Core.term * Core.proof_of_currency) list
 val evaluate : rule_set_version:string -> evaluated_at:float -> requirement -> evidence -> verdict
 
 val describe : verdict -> string
+
+(* FR-009: classify what changed between two evaluations of the same
+   requirement. *)
+type diff_cause =
+  | Rule_set_version_driven
+  | Expiry_driven
+  | Fact_driven
+
+val classify_diff : first:(verdict * evidence) -> second:(verdict * evidence) -> diff_cause
