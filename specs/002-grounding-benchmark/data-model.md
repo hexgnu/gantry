@@ -91,6 +91,8 @@ The aggregated, inspectable output of a Run.
 | `gate_rejection_rate` / `cannot_evaluate_rate` | map: condition_id -> float | Per FR-027 — reported for every axis, since "never wrong because it never answers" must be distinguishable from "correct." |
 | `cost_summary` | map: condition_id -> {total_cost_usd, total_tokens, mean_latency_ms} | Per FR-023. |
 | `rag_recall_at_k` | map: k -> float, Infer axis only (`rag` condition) | Per FR-026 — reported separately from `rag`'s answer accuracy in `per_condition`. |
+| `confidence_interval` | map: condition_id -> {lower, upper}, for any condition with `samples_per_scenario` ≥ 3 | Per FR-024 — e.g. a Wilson interval over the k samples per scenario, aggregated per condition. A single sample against a handful of seed scenarios cannot separate conditions statistically, which is exactly what this field exists to make visible rather than silently assumed away. |
+| `consistency_rate` | map: condition_id -> float, for any condition with `samples_per_scenario` ≥ 3 | Per FR-024 — the rate at which repeated samples of the same scenario/condition agree with each other, independent of whether they agree with ground truth. |
 | `tool_trust_rate` | map: condition_id -> float | Only for conditions where `Condition.has_tool_trust_metric` is true (Infer/Solve Gantry conditions, `llm_with_decide_tool`) — `overrode_tool_result` rate (FR-007, SC-004) — reported alongside, never merged into, accuracy. Absent for bare `decide_kernel` (FR-016), not reported as zero. |
 | `external_benchmark_refs` | list of citations | e.g. "LongMemEval GPT-4o full-history: 60.6%" — gives a reviewer something published to compare against (SC-002). Empty for the Decide axis per FR-015/SC-002's exception — no external benchmark exists to cite. |
 

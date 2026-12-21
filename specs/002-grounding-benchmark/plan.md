@@ -6,7 +6,7 @@
 
 ## Summary
 
-Build a Python/pytest evaluation harness, separate from the OCaml product workspace, that runs a fixed set of synthetic telecom field-compliance scenarios against three axes: the Infer axis (LLM-only, minimal RAG, naive key-value, the real `gantry-mcp` fact log), the Decide axis (LLM-only vs. specs/003's real `Decide.evaluate` kernel), and the Solve axis (LLM-only, LLM-writes-own-solver-code, Gantry solver-tool). Every outcome classifies into True/False/Grey-true/Grey-false — mechanically wherever ground truth is directly checkable, via DeepEval only for the unavoidable judged minority. The Decide axis is runnable today (specs/003's kernel already exists); the Solve axis is fully specified in the same shape but marked not-runnable until a Solve-stage tool exists (ADR-0005, still Proposed); the Infer axis's Gantry condition is likewise not-runnable until `001-fact-grounding-log`'s `gantry-mcp` exists.
+Build a Python/pytest evaluation harness, separate from the OCaml product workspace, that runs a fixed set of synthetic telecom field-compliance scenarios against three axes: the Infer axis (LLM-only, minimal RAG, naive key-value, the real `gantry-mcp` fact log), the Decide axis (the `llm_only` four-rung ladder, bare `decide_kernel`, and `llm_with_decide_tool` — the full roster per FR-013/FR-018/FR-021, not just "LLM-only vs. the kernel"), and the Solve axis (LLM-only, LLM-writes-own-solver-code, Gantry solver-tool). Every outcome classifies into True/False/Grey-true/Grey-false — mechanically wherever ground truth is directly checkable, via DeepEval only for the unavoidable judged minority. The Decide axis is runnable today (specs/003's kernel already exists); the Solve axis is fully specified in the same shape but marked not-runnable until a Solve-stage tool exists (ADR-0005, still Proposed); the Infer axis's Gantry condition is likewise not-runnable until `001-fact-grounding-log`'s `gantry-mcp` exists.
 
 ## Technical Context
 
@@ -24,7 +24,7 @@ Build a Python/pytest evaluation harness, separate from the OCaml product worksp
 
 **Performance Goals**: Not a latency-sensitive system. The practical goal is a bounded, predictable run: fixed scenario count per run, explicit model/version pinning, deterministic True/False grading (FR-009) — cost and wall-clock budget per run are an implementation-time tuning decision, not a spec commitment, following the same discipline published benchmarks use to stay tractable (LongMemEval: 500 fixed questions; NPHardEval: 900 refreshed instances/month, not unbounded).
 
-**Constraints**: The Gantry condition MUST drive the real `gantry-mcp` binary (ADR/spec from `001-fact-grounding-log`), not a Python reimplementation of the fact log — otherwise the benchmark is evidence about a model of the product, not the product. Mechanical (True/False) grading MUST NOT call an LLM, to satisfy FR-009's determinism requirement.
+**Constraints**: The Infer-axis Gantry condition MUST drive the real `gantry-mcp` binary (ADR/spec from `001-fact-grounding-log`), not a Python reimplementation of the fact log — otherwise the benchmark is evidence about a model of the product, not the product. The Decide-axis `decide_kernel`/`llm_with_decide_tool` conditions have the identical constraint one level down: they MUST drive the real `bin/decide` subprocess (SC-011), never reimplement `Decide.evaluate`'s match logic in Python. Mechanical (True/False) grading MUST NOT call an LLM, to satisfy FR-009's determinism requirement.
 
 **Scale/Scope**: Infer-axis: telecom field-compliance domain only (FR-008), synthetic scenarios with known ground truth; Gantry condition blocked on `001-fact-grounding-log`. Decide-axis: same domain, built on specs/003's real requirement kinds (FR-015); runnable today, zero blockers. Solve-axis: fully specified, zero scenarios required to run yet (blocked on a Solve-stage tool that doesn't exist).
 
@@ -83,6 +83,12 @@ benchmarks/
     ├── grading/
     │   ├── mechanical.py            # True/False: deterministic diff vs. ground truth, no LLM call
     │   └── judged.py                # Grey-true/Grey-false: DeepEval-backed
+    ├── prompts/                      # every condition's prompt text as its own versioned file (FR-022)
+    │   ├── llm_only_freeform.txt
+    │   ├── llm_only_structured.txt
+    │   ├── llm_only_reasoning.txt
+    │   ├── llm_only_self_check.txt
+    │   └── judge.txt                 # the Decide-axis judge prompt (FR-019/FR-022)
     ├── report.py                    # aggregates Outcomes -> Report (data-model.md)
     ├── run.py                       # CLI entrypoint; also pytest-discoverable
     └── tests/
@@ -99,7 +105,4 @@ lib/ bin/                            # existing OCaml dune workspace — untouch
 
 > **Fill ONLY if Constitution Check has violations that must be justified**
 
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
-| [e.g., 4th project] | [current need] | [why 3 projects insufficient] |
-| [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient] |
+None — no violations identified (see Constitution Check above).
