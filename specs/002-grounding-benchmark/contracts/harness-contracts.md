@@ -36,9 +36,9 @@ A Decide-axis scenario has no `probe`; the `setup`'s requirement + evidence IS w
   "adversarial_kind": "boundary_equality",
   "ground_truth_source": "human-labeled 2026-12-21, independent of lib/decide/decide.ml",
   "setup": {
-    "requirement": {"kind": "min_clearance", "clause": "1.1 HVAC clearance", "min_feet": "5.0"},
+    "requirement": {"kind": "min_clearance", "clause": "1.1 HVAC clearance", "entity": "job_42", "measured_attribute": "measured_clearance_ft", "min_feet": "5.0"},
     "evidence": [
-      {"entity": "job_42", "attribute": "measured_clearance_ft", "value": "3.5", "value_kind": "num", "provenance_class": "measured"}
+      {"entity": "job_42", "attribute": "measured_clearance_ft", "value": "3.5", "value_kind": "num", "asserted_by": "technician_42", "provenance_class": "measured"}
     ]
   },
   "ground_truth": {
