@@ -1,42 +1,33 @@
 # Phase 0 Research: Fact Grounding Log
 
-**Superseded-tooling note (added, not yet re-researched):** every decision
-below was made under ADR-0002 (Rust) and its FFI-isolation reasoning
-(ADR-0008). [ADR-0011](../../docs/adr/0011-ocaml-as-primary-language.md)
-supersedes ADR-0002; these specific library choices (`rmcp`, `redb`) are
-Rust-only and don't carry over. This file's *decisions* (two-table EAVT
-index, `redb`-style ACID single-writer serialization, stdio transport,
-explicit `caller_identity` param) are still right — only the concrete
-Rust crates need OCaml-ecosystem replacements, which deserves its own
-real Phase-0 research pass (alternatives considered, rationale), not a
-guess substituted here. Candidates worth starting that research from, not
-yet evaluated with the rigor the original decisions below got:
-- **Storage**: `irmin` (OCaml-native, Git-like immutable/branching store —
-  notably close in spirit to this feature's append-only, never-mutate
-  design) or `ocaml-lmdb` (FFI, breaks the zero-FFI property `redb` gave
-  for the reason stated below).
-- **MCP SDK**: no confirmed mature official OCaml MCP SDK as of this
-  writing — needs its own check before assuming one exists; hand-rolled
-  JSON-RPC-over-stdio (rejected below for Rust, for a reason that still
-  holds) may be forced rather than chosen if no SDK exists.
+**Superseded-tooling note:** every decision below was originally made
+under ADR-0002 (Rust) and its FFI-isolation reasoning (ADR-0008).
+[ADR-0011](../../docs/adr/0011-ocaml-as-primary-language.md) supersedes
+ADR-0002; the Rust-specific library choices (`rmcp`, `redb`) below are
+historical record, not current direction. The **Storage engine choice**
+and **MCP SDK choice** sections have since been re-researched for OCaml
+(2026-12-21, cross-spec consistency review) and are no longer open
+questions — see the re-decided versions immediately below. The
+*reasoning* in every other section (EAVT indexing model, concurrency,
+caller identity, transport) is language-agnostic and still holds as
+written; only the concrete library names in the two storage/SDK sections
+changed.
 
-## MCP SDK choice
+## Storage engine choice (re-decided for OCaml)
 
-**Decision**: Use the official Rust MCP SDK, `rmcp` (`modelcontextprotocol/rust-sdk`), currently v3.6.0 (released 2026-10-20), tokio-based, implementing the stable MCP 2026-07-28 spec while remaining compatible with 2025-11-25 and earlier.
+**Decision**: No embedded database library, literal or otherwise. An in-memory two-table structure (the same EAVT-ordered fact index + transaction log the original `redb` design used), durable via a flat append-only log file replayed on startup.
 
-**Rationale**: It's the upstream, officially maintained implementation — using it means Gantry doesn't own protocol/transport/framing correctness or have to track spec revisions itself. The handful of other GitHub repos surfaced in search (`gocamille/rust-sdk`, `rozgo/rust-sdk`, `sednalabs/rust-sdk`, `branben/rust-sdk`) all appear to be mirrors/forks of the same upstream project, not independent alternatives worth evaluating separately.
+**Rationale**: This feature's own stated scope (10k–100k facts, a single developer's local workload, FR-011) means the entire working set fits in memory — a new dependency would buy nothing none of FR-004–FR-009 need. The options that look more "real" were each rejected for a concrete reason, not generically: **Datomic** (the literal product) reopens the FFI/subprocess isolation ADR-0008/0021 protect, is a second (JVM) runtime, and its full four-index model was already rejected below as premature for this spec's four actual read requirements — adopting the literal product would be a much bigger version of that same rejected idea. **`ocaml-lmdb`/`sqlite3-ocaml`** are both C-library FFI bindings — the same reason the original Rust plan rejected `rusqlite` over `redb` transfers unchanged. **Irmin/`index`** (the pure-OCaml, zero-FFI candidates) are real zero-FFI options, but Irmin's actual value — git-like branching/merge/content-addressing — answers questions this spec has zero requirements for (no multi-site sync, no branches, no merge); bending an EAVT index onto that model is real integration risk for a feature whose explicit job (SC-005) is validating demand in 60 days, not adopting infrastructure.
 
-**Alternatives considered**: Hand-rolling JSON-RPC-over-stdio directly — rejected, since it re-solves a problem the official SDK already solves and risks silent spec drift as MCP evolves out from under a hand-rolled implementation.
+**Alternatives considered**: Datomic, `ocaml-lmdb`, `sqlite3-ocaml`, Irmin/`index` — all rejected for the reasons above. Revisit only if SC-005 validates demand and real usage outgrows memory-resident scale — not before.
 
-## Storage engine choice
+## MCP SDK choice (re-decided for OCaml)
 
-**Decision**: `redb` — a pure-Rust, ACID-transactional, single-file embedded key-value store with typed tables and zero-copy reads.
+**Decision**: A thin shim process using the official TypeScript MCP SDK (`@modelcontextprotocol/sdk`) owns the MCP protocol/transport/framing and speaks a small, stable stdin/stdout JSON contract to the real `gantry-mcp` OCaml binary, which does the actual fact-log work.
 
-**Rationale**: Pure Rust means `gantry-factlog` introduces zero FFI dependencies, which matters specifically here: ADR-0002's whole justification for choosing Rust was to host FFI cleanly to the C-ABI libraries (Clingo, Z3/cvc5, Lean) that genuinely require it, and ADR-0008 deliberately isolates that FFI surface to `gantry-solve`/`gantry-prove`. Using `rusqlite` (which links `libsqlite3-sys`, a C dependency) for the fact log would quietly reopen an FFI boundary in a crate that doesn't need one. `redb`'s transaction primitive also maps directly onto this feature's domain concept of a "transaction" (FR-002), and it's reported (as of Aug 2026 model/community comparisons) as the leading pure-Rust embedded KV option with real ACID guarantees and no beta-stage caveats.
+**Rationale**: No mature, officially-maintained OCaml MCP SDK exists as of this research pass — hand-rolling JSON-RPC-over-stdio directly in OCaml risks exactly the silent protocol-spec-drift the original Rust research already rejected hand-rolling for, and that risk doesn't go away just because the core engine's language changed. This mirrors the shape ADR-0023 already established for the reasoning backend (an OCaml process isolated behind a narrow JSON wire contract to a non-OCaml boundary) — just inverted: here a non-OCaml shim fronts the OCaml binary instead of OCaml shelling out to a non-OCaml solver. The core-engine language mandate (ADR-0002/0011) scopes the engine itself, not a protocol-framing shim with no business logic in it — consistent with how `specs/002`'s benchmark harness already uses Python for tooling outside that scope.
 
-**Alternatives considered**:
-- `rusqlite`/SQLite — more storage-efficient and more battle-tested in the wild, but pulls in a C dependency for a crate that otherwise has none; rejected for the FFI-isolation reason above, not for a capability gap.
-- Hand-rolled append-only file (e.g., length-prefixed `serde_json` records with a `crc32fast` checksum, the approach one comparable project took in 2026) — maximum control and zero dependency surface, but re-implements crash-safety and atomic multi-record transactions that `redb` already provides correctly; not justified when the goal of this feature is validating demand quickly, not owning a storage engine.
+**Alternatives considered**: Hand-rolling JSON-RPC-over-stdio directly in OCaml — rejected for the same spec-drift risk the original research flagged for Rust. Waiting for a mature OCaml SDK to appear — rejected; no committed timeline exists and this feature doesn't need to block on one.
 
 ## EAVT indexing model
 
@@ -48,11 +39,11 @@ yet evaluated with the rigor the original decisions below got:
 
 ## Concurrency and ordering
 
-**Decision**: Rely on `redb`'s single-writer ACID transactions to provide a total, deterministic order over transaction IDs. Concurrent `assert_fact` calls serialize through `redb`'s write-transaction lock; whichever commits first gets the lower transaction ID and is superseded by the next, by construction.
+**Decision (re-decided for OCaml)**: `gantry-mcp` is a single OCaml process with no internal concurrency for writes — every `assert_fact`/`assert_facts` call runs to completion (append to the log file, update the in-memory tables, assign the next `transaction_id`) before the next one starts, on one domain. A total, deterministic order over transaction IDs falls out of that by construction, with no separate lock to write or reason about.
 
-**Rationale**: This resolves the "two callers assert conflicting facts near-simultaneously" edge case for free — the storage engine already provides the serialization this feature needs, so no bespoke locking, queueing, or conflict-resolution logic has to be written or reasoned about separately.
+**Rationale**: The original `redb`-based decision leaned on the storage engine's own write-transaction lock for this guarantee; since the re-decided storage engine (see Storage engine choice above) is just in-memory tables plus an append-only file, the equivalent guarantee comes from not introducing concurrent writers in the first place, which is simpler, not a regression — `gantry-mcp`'s single stdio client per local agent session (FR-011's "single-node" scope) means there's no real concurrent-writer scenario to serialize in v1.
 
-**Alternatives considered**: Application-level locking or a write queue in front of `redb` — rejected as redundant; `redb` already serializes writes at the transaction boundary.
+**Alternatives considered**: An explicit mutex/lock around the write path — rejected as unneeded ceremony while the process model is single-writer-by-construction; add one only if a future multi-client scenario actually introduces concurrent callers.
 
 ## Caller identity
 
@@ -64,8 +55,8 @@ yet evaluated with the rigor the original decisions below got:
 
 ## Transport
 
-**Decision**: `rmcp` over stdio (local process transport).
+**Decision (re-decided for OCaml)**: the TypeScript shim (see MCP SDK choice above) speaks stdio to the actual MCP client (Claude Desktop, Claude Code, etc.); the shim speaks its own small stdin/stdout JSON contract to the `gantry-mcp` OCaml binary underneath it. Two stdio hops, not one — both local-process, no network service either way.
 
-**Rationale**: Matches the "local-first, single-node" framing (FR-011) and how MCP clients (Claude Desktop, Claude Code, etc.) typically launch local tool servers — a developer points their agent framework at a local process, no network service to stand up or secure.
+**Rationale**: Matches the "local-first, single-node" framing (FR-011) and how MCP clients typically launch local tool servers — a developer points their agent framework at the shim process, which is the thing that looks like an MCP server from the outside; the OCaml binary never speaks MCP directly.
 
-**Alternatives considered**: `rmcp`'s HTTP/SSE transport — also supported by the SDK, but adds network-service surface area (ports, remote access, auth-over-the-wire) that this feature's explicit scope (no horizontal scaling/distribution) doesn't call for yet.
+**Alternatives considered**: The SDK's HTTP/SSE transport for the outward-facing hop — rejected, same reason as the original Rust research: adds network-service surface area (ports, remote access, auth-over-the-wire) this feature's explicit scope (no horizontal scaling/distribution) doesn't call for yet.

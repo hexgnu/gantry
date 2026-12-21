@@ -6,31 +6,43 @@
 
 **Status**: Draft
 
-**Input**: User description (revised 2026-12-17 — rescoped from insurance
+**Input**: User description (revised 2026-12-21 — a third axis added after
+a cross-spec consistency pass found the original two axes could never
+produce a benchmark number for specs/003, the feature that's actually
+real and partner-validated; revised 2026-12-17 to rescope from insurance
 to telecom per [ADR-0024](../../docs/adr/0024-beachhead-vertical-telecom.md);
 original insurance framing preserved in git history, not restated here):
 "Build a repeatable evaluation harness that proves (or disproves) whether
 Gantry's symbolic grounding is fundamentally better than calling an LLM
-directly, across two axes: (1) the Infer axis — memory/temporal
+directly, across three axes: (1) the Infer axis — memory/temporal
 grounding, comparing the fact-grounding-log feature against LLM-only,
-RAG, and naive-key-value baselines — and (2) the Solve axis —
-combinatorial/optimization grounding, comparing an ASP/SMT-backed solver
-against LLM-only and LLM-writes-its-own-solver-code baselines, informed
-by published NPHardEval/OptiMUS results. Primary user is the Gantry
-team, needing a defensible numeric answer for build decisions and
+RAG, and naive-key-value baselines; (2) the Decide axis — grounded
+compliance evaluation, comparing specs/003's requirement-evaluation
+kernel (grounded evidence -> cited verdict) against an LLM given the same
+clause and evidence and asked to judge directly; and (3) the Solve
+axis — combinatorial/optimization grounding, comparing an ASP/SMT-backed
+solver against LLM-only and LLM-writes-its-own-solver-code baselines,
+informed by published NPHardEval/OptiMUS results. Primary user is the
+Gantry team, needing a defensible numeric answer for build decisions and
 skeptical design partners/investors; secondary user is a technical
 evaluator at a prospective telecom design partner who needs to trust the
 result independently. Build on an existing, independently-maintained
 benchmark's task design and an existing, independently-maintained
-evaluation library rather than inventing either from scratch. Scope
-limited to the telecom field-compliance beachhead vertical (job/
-technician/equipment facts, not claims); no other verticals yet. Solve
-axis is specified but explicitly blocked on a Solve-stage tool that
-doesn't exist yet. Grading uses a four-way outcome taxonomy (True/False/
-Grey-true/Grey-false), mechanically checked against ground truth wherever
-possible. The Gantry condition's benchmark question shifts from 'can it
-remember/solve' to 'does it faithfully use the tool result it was given'
-— a distinct tool-trust metric. Gantry itself is an integration layer
+evaluation library rather than inventing either from scratch, where one
+exists — the Decide axis has no external published benchmark to build on
+(see Assumptions) and uses specs/003's own real validation cases instead.
+Scope limited to the telecom field-compliance beachhead vertical (job/
+technician/equipment facts, not claims); no other verticals yet. The
+Solve axis is specified but explicitly blocked on a Solve-stage tool that
+doesn't exist yet; the Decide axis, uniquely, is NOT blocked — specs/003's
+kernel already exists and runs today. Grading uses a four-way outcome
+taxonomy (True/False/Grey-true/Grey-false), mechanically checked against
+ground truth wherever possible. The Infer and Solve Gantry conditions'
+benchmark question additionally shifts from 'can it remember/solve' to
+'does it faithfully use the tool result it was given' — a distinct
+tool-trust metric; the Decide axis has no such metric, since its Gantry
+condition is a pure deterministic evaluation with no agent-loop/tool-
+override step (see Assumptions). Gantry itself is an integration layer
 called by an existing field-service platform (ADR-0020's MCP surface),
 not a system with its own UI — the benchmark evaluates the grounding
 layer's behavior, not a product experience."
@@ -53,7 +65,75 @@ The Gantry team needs to know, with real numbers rather than intuition, whether 
 
 ---
 
-### User Story 2 - Make the result trustworthy to a skeptical outsider (Priority: P2)
+### User Story 2 - Get a defensible numeric answer for the Decide axis (Priority: P1)
+
+The Gantry team needs to know whether grounding a compliance verdict
+through specs/003's requirement-evaluation kernel — `evaluate(requirement,
+grounded_facts) -> Compliant | Non_compliant(reason) | Cannot_evaluate(reason)`
+— actually produces a more correct, more trustworthy result than asking
+an LLM to judge the same clause and evidence directly. Unlike the other
+two axes, the real Gantry condition here is not blocked on anything else
+getting built first — specs/003's kernel exists and runs today — so this
+is the one axis that can deliver a complete, real comparison immediately.
+
+**Why this priority**: specs/003 is the most validated, most real thing
+Gantry has (a live design-partner relationship, a working kernel) — a
+benchmark that can't say anything about it is not useful for the
+decision it needs to inform. This axis also needs no dependency to exist
+first, making it the fastest path to a real number of any axis.
+
+**Independent Test**: Run the harness against a fixed set of telecom
+compliance requirement+evidence scenarios — with ground truth authored
+independently of `lib/decide/decide.ml`'s own logic, by whoever is not
+writing the scenario generator (see FR-017) — across the full
+Decide-axis condition roster (FR-018's baseline ladder plus
+`gantry_decide` and `llm_with_gantry_decide`), using the same underlying
+model across every LLM condition and a *different* model for Grey-band
+judging (FR-019). Produce a report showing each condition's accuracy on
+verdict correctness and on cited-reason correctness as the two distinct
+figures FR-014 already required, plus the 3×3 confusion matrix FR-020
+requires — independently of whether the Infer or Solve axis exists yet.
+
+**Acceptance Scenarios**:
+
+1. **Given** a fixed set of requirement+evidence scenarios whose ground
+   truth was authored independently of the kernel under test, including
+   scenarios deliberately designed to be hard for the kernel (unit
+   variants, boundary-equality cases, polarity phrasing, evidence
+   attached to the wrong entity — FR-017), **When** the harness runs
+   every Decide-axis condition against them, **Then** it produces a
+   report where `gantry_decide`'s accuracy is NOT reported or expected
+   at or near 100% by construction — a result that clean is itself a
+   signal the scenario set is tautological, not a success (corrects
+   `quickstart.md`'s earlier stated expectation, which was exactly this
+   mistake).
+2. **Given** a scenario where the required evidence is missing entirely,
+   **When** every condition is run, **Then** the report shows whether
+   each one correctly returns `Cannot_evaluate` rather than guessing
+   `Compliant` or `Non_compliant` — this is the specific failure mode
+   specs/003 was built to avoid, so it must be visible as its own figure,
+   not folded into overall accuracy, and distinguished from
+   over-abstention (a decidable case where a condition abstains anyway)
+   per FR-020.
+3. **Given** the bare `gantry_decide` condition specifically, **When**
+   the report is produced, **Then** it requires no tool-trust/override
+   figure (unlike the Infer/Solve Gantry conditions, and unlike
+   `llm_with_gantry_decide` below) — there is no agent-loop step to
+   override, the kernel's output is the verdict directly (see
+   Assumptions).
+4. **Given** the `llm_with_gantry_decide` condition (FR-021 — an LLM that
+   has the decide-kernel as a callable tool and must answer the
+   technician's question in its own words), **When** the report is
+   produced, **Then** it DOES carry a tool-trust/override figure, since
+   this condition — not bare `gantry_decide` — is the one that represents
+   how specs/003 actually ships (an existing field-compliance app's LLM
+   layer presenting Gantry's verdict to a technician), and overriding a
+   `Cannot_evaluate` into reassuring prose is exactly the failure worth
+   measuring here.
+
+---
+
+### User Story 3 - Make the result trustworthy to a skeptical outsider (Priority: P2)
 
 A technical evaluator at FieldOS (the field-service platform Gantry integrates with as a grounding layer — see ADR-0020/0024, specs/003) is asked to assess whether Gantry's grounding claim is real or marketing. They should be able to review the benchmark's methodology and per-scenario results and reach their own conclusion, rather than being asked to take the vendor's summary on faith.
 
@@ -64,11 +144,12 @@ A technical evaluator at FieldOS (the field-service platform Gantry integrates w
 **Acceptance Scenarios**:
 
 1. **Given** the Infer-axis report, **When** an outside technical reviewer inspects it without talking to the team, **Then** they can correctly rank the four conditions and cite the specific scenario categories where each one failed.
-2. **Given** the same report, **When** the reviewer asks "how was this graded," **Then** the answer is traceable to a mechanical ground-truth check for the majority of outcomes, with judgment-based grading clearly marked as such for the remainder.
+2. **Given** the Decide-axis report, **When** the same reviewer inspects it, **Then** they can correctly state whether the Gantry decide-kernel outperforms LLM-only on verdict correctness and on the `Cannot_evaluate`-vs-guessing failure mode specifically.
+3. **Given** either report, **When** the reviewer asks "how was this graded," **Then** the answer is traceable to a mechanical ground-truth check for the majority of outcomes, with judgment-based grading clearly marked as such for the remainder.
 
 ---
 
-### User Story 3 - Extend the same proof to the Solve axis once it's buildable (Priority: P3)
+### User Story 4 - Extend the same proof to the Solve axis once it's buildable (Priority: P3)
 
 Once a Solve-stage tool exists, the team needs the equivalent numeric comparison for combinatorial/optimization tasks (for example, assigning claims to adjusters under licensing and caseload constraints) — without having to redesign the benchmark methodology from scratch at that point.
 
@@ -90,6 +171,8 @@ Once a Solve-stage tool exists, the team needs the equivalent numeric comparison
 - What happens when the underlying model is updated between benchmark runs? (Every run records which model/version was used; results across different model versions are not presented as directly comparable.)
 - What happens when the judgment-based (Grey-band) grading step disagrees with itself on a re-run of the same ambiguous case? (The harness must surface this inconsistency rather than silently picking one answer, since it's evidence the judgment step itself needs tightening.)
 - What happens when a baseline condition (e.g. RAG) would require production-grade infrastructure to implement properly? (A minimal, good-faith implementation is sufficient and expected — see Assumptions; the baseline exists to establish a reasonable floor, not to be a shippable RAG product.)
+- What happens when a Decide-axis condition reaches the correct verdict (`Compliant`/`Non_compliant`/`Cannot_evaluate`) but cites a wrong or irrelevant reason? (Verdict correctness and cited-reason correctness are reported as two distinct figures, not folded into one accuracy number — a right-answer-wrong-reason result is not the same claim as a fully-correct one, and conflating them would hide exactly the failure mode specs/003 exists to catch.)
+- What happens when `gantry_decide` scores at or near 100% on the Decide-axis scenario set? (Corrected per the cross-spec consistency review, 2026-12-21: this is NOT treated as a successful result. Ground truth for this axis must be authored independently of the kernel being tested, per FR-017 — a benchmark whose subject can only lose to scenario-authoring error isn't measuring anything, and a near-100% score is the specific symptom of that mistake, not evidence of a working grounding layer. This exact failure mode was present in this spec's own prior revision, which explicitly predicted the near-100% result in `quickstart.md` as the expected outcome — that expectation has been corrected.)
 
 ## Requirements *(mandatory)*
 
@@ -107,31 +190,52 @@ Once a Solve-stage tool exists, the team needs the equivalent numeric comparison
 - **FR-010**: The harness's report MUST be reviewable by someone outside the company without further explanation from the team — methodology, the scenario set, and per-outcome classifications must all be inspectable, not just a summary score.
 - **FR-011**: The harness MUST define a Solve-axis comparison (LLM-only, LLM-writes-own-solver-code, Gantry solver-tool), using the same four-bucket taxonomy and an existing published benchmark's task design, structured so it is executable once a Solve-stage tool exists — execution itself is not required until that dependency exists.
 - **FR-012**: When an axis or condition cannot be run due to a missing dependency, the harness MUST clearly report that fact and why, rather than skipping it silently or substituting a placeholder result.
+- **FR-013**: Harness MUST run the same fixed set of requirement+evidence scenarios against both Decide-axis conditions (LLM-only, Gantry decide-kernel), holding the underlying model and the clause/evidence text given to both conditions constant, so the comparison isolates symbolic-evaluation-with-cited-reason vs. freeform LLM judgment over the identical input.
+- **FR-014**: For the Decide axis, harness MUST report verdict correctness (`Compliant`/`Non_compliant`/`Cannot_evaluate`, mechanically checked against ground truth) and cited-reason correctness (judged, per FR-005) as two distinct figures — never merged into one accuracy number (see Edge Cases).
+- **FR-015**: Decide-axis scenario design is exempt from FR-004's "build on an existing published benchmark" requirement — no independently-published benchmark exists for grounded compliance-evidence evaluation — and instead MUST be built on specs/003's own real or synthetic validation cases (see Assumptions); this is a deliberate, named exception to FR-004, not an oversight.
+- **FR-016 (narrowed per cross-spec consistency review, 2026-12-21)**: The bare `gantry_decide` condition specifically MUST NOT report a tool-trust/override figure (FR-007) — that metric presumes an agent-loop step that can disregard a tool's result, which a direct, non-agentic call to the decide-kernel does not have. This does NOT exempt `llm_with_gantry_decide` (FR-021), which does have that step and MUST report the figure.
+- **FR-017**: Decide-axis scenario ground truth MUST be authored independently of `lib/decide/decide.ml`'s own evaluation logic — by a person or process other than whoever writes the scenario generator — and the seed set MUST deliberately include cases the kernel might get wrong: unit-notation variants (e.g. `"6 ft"`, `"6'2\""`, a bare `72` meant as inches), boundary-equality cases, polarity-inverted phrasing, duplicate or conflicting evidence for one attribute, and evidence attached to the wrong entity. A Decide-axis report where `gantry_decide` scores at or near 100% MUST be treated as a signal the scenario set is tautological, not as a success (see Edge Cases).
+- **FR-018**: The `llm_only_decide` condition (FR-013) MUST be a ladder of four prompting strategies, each run and reported as its own condition, not one unspecified prompt: freeform text; structured output constrained to the verdict schema (`{verdict, clause_id, reason}` with `cannot_evaluate` an explicit, described option); the same structured output preceded by a reasoning step; and the reasoning version followed by a self-check pass. `gantry_decide` is headlined against the best-performing rung, not against freeform alone.
+- **FR-019**: Grey-band judging for the Decide axis MUST use a model from a different family than whichever model is under test as an LLM condition, to avoid self-preference bias; the judge MUST be blinded to which condition produced the text under evaluation, run across k≥3 samples with presentation order randomized, and calibrated against a human-labeled subset, with the judge/human agreement rate reported in the Report.
+- **FR-020**: For the Decide axis, mechanical reason-grading MUST be decomposed into clause-citation correctness (does the cited clause id match ground truth, mechanical) and quantity-fidelity (does every number the reason cites appear in the requirement or evidence, mechanical, yielding a fabrication rate) before any residue is judged for explanation adequacy — per FR-014, none of the three may be merged into one figure. Verdict-correctness itself MUST be reported as a 3×3 confusion matrix (`Compliant`/`Non_compliant`/`Cannot_evaluate` actual vs. predicted) per condition, with the false-`Compliant` rate (predicted compliant, actually non-compliant — a real safety miss) and the false-confidence rate (predicted compliant/non-compliant, actually `Cannot_evaluate` — overconfidence) and over-abstention rate (predicted `Cannot_evaluate`, actually decidable) reported as named figures, not collapsed into one accuracy percentage that would treat all three as equally costly.
+- **FR-021**: The Decide-axis condition roster MUST include `llm_with_gantry_decide` — an LLM given the decide-kernel as a callable tool, which must answer the technician's question in its own words — in addition to bare `gantry_decide` (kernel-only reference point) and the FR-018 ladder; this is the condition that represents specs/003's actual shipped integration shape (an existing field-compliance app's LLM layer calling Gantry via MCP, ADR-0020), which bare `gantry_decide` alone does not.
+- **FR-022**: Every Run and Outcome MUST record a `prompt_version` (a content hash of the exact prompt text used) for every LLM-involving condition; prompt text itself MUST be checked into the repository as versioned files, not embedded inline in harness code, so SC-005's reproducibility claim is verifiable for LLM conditions, not just mechanically-graded ones.
+- **FR-023**: Every Outcome MUST record token counts, estimated cost, and latency for any LLM/judge call involved in producing it (including Grey-band judging calls); the Report MUST aggregate these per condition, since a cost/latency comparison is a more defensible claim than an accuracy delta an evaluator can dispute ("beats a 7B model at 1/10000 the cost" vs. "beats it by 12 points").
+- **FR-024**: Every LLM condition MUST be run with an explicitly pinned temperature and seed (recorded on Run), sampled k≥3 times per scenario, and reported as a mean with a confidence interval (e.g. Wilson interval) plus a same-condition consistency rate — a single sample per scenario against a handful of seed scenarios cannot separate conditions statistically and MUST NOT be presented as if it can.
+- **FR-025**: The harness MUST define `llm_only` precisely (exactly what context/history it receives) for every axis it appears in, and for the Infer axis specifically MUST include a distinct, separately-reported "full-history-in-context" condition if any `external_benchmark_refs` citation assumes one (e.g. LongMemEval's full-history condition) — citing an external number next to an undefined or differently-scoped local condition breaks SC-002's comparability claim.
+- **FR-026**: The RAG baseline (research.md) MUST pin an explicit top-k, report accuracy sensitivity at k ∈ {3, 10, all-versions-of-the-probed-attribute}, include the fact's timestamp in the embedded chunk text, record the embedding model/version on Run, and report gold-fact recall@k separately from final answer accuracy — so a RAG loss is attributable to retrieval failure or to generation failure, not left ambiguous.
+- **FR-027**: Every Report MUST state each condition's gate-rejection rate (grounding failures routed to human review) and `Cannot_evaluate` rate as first-class figures alongside accuracy — a condition that is "never wrong" because it refuses to answer on a large fraction of scenarios is a distinct outcome from one that answers correctly, and the harness MUST be able to tell them apart in its report, not just in raw outcomes.
 
 ### Key Entities *(include if feature involves data)*
 
-- **Scenario**: a single benchmark task instance — for the Infer axis, a sequence of asserted/corrected facts plus one or more probe questions; for the Solve axis, a single constrained-optimization problem instance — each with a known, checkable ground truth.
-- **Condition**: one architecture under test (LLM-only, RAG, naive-key-value, Gantry fact log for the Infer axis; LLM-only, LLM-writes-own-solver-code, Gantry solver-tool for the Solve axis).
-- **Outcome**: the result of running one scenario against one condition, classified as True, False, Grey-true, or Grey-false.
-- **Run**: one full execution of the harness across all scenarios and all currently-runnable conditions on one axis, tagged with the model/version used, producing a Report.
-- **Report**: the aggregated, inspectable output of a Run — per-condition and per-category accuracy breakdowns, plus the tool-trust/override figure for Gantry conditions.
+- **Scenario**: a single benchmark task instance — for the Infer axis, a sequence of asserted/corrected facts plus one or more probe questions; for the Decide axis, one compliance requirement plus the grounded evidence captured for it, with ground truth authored independently of the kernel under test (FR-017); for the Solve axis, a single constrained-optimization problem instance — each with a known, checkable ground truth.
+- **Condition**: one architecture under test. Infer axis: LLM-only (FR-025-precise), a full-history variant where cited, RAG, naive-key-value, Gantry fact log. Decide axis: the FR-018 four-rung `llm_only_decide` ladder, bare `gantry_decide`, `llm_with_gantry_decide` (FR-021). Solve axis: LLM-only, LLM-writes-own-solver-code, Gantry solver-tool.
+- **Outcome**: the result of running one scenario against one condition, classified as True, False, Grey-true, or Grey-false; for the Decide axis, verdict-correctness (as a 3×3 confusion-matrix cell, FR-020), clause-citation correctness, quantity-fidelity, and explanation-adequacy are tracked as four distinct classifications per Outcome, not one (FR-014/FR-020). Every Outcome involving an LLM/judge call also carries `prompt_version` (FR-022) and token/cost/latency figures (FR-023).
+- **Run**: one full execution of the harness across all scenarios and all currently-runnable conditions on one axis, tagged with the model/version, temperature, seed (FR-024), and — for Decide-axis judging — the judge model/version and judge/human agreement rate (FR-019), producing a Report.
+- **Report**: the aggregated, inspectable output of a Run — per-condition and per-category accuracy breakdowns, the 3×3 confusion matrix and named safety figures for the Decide axis (FR-020), gate-rejection/`Cannot_evaluate` rates (FR-027), cost/latency aggregates (FR-023), plus the tool-trust/override figure for Infer/Solve Gantry conditions and `llm_with_gantry_decide` (not bare `gantry_decide`, FR-016/FR-021).
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-001**: The harness produces a complete Infer-axis report across all four conditions on its first run, with every outcome traceable to the reasoning behind its classification.
-- **SC-002**: The report's methodology and task categories are recognizable against at least one already-published external benchmark's results, so the numbers can be discussed in the same terms as that external benchmark rather than as an unverifiable in-house figure.
+- **SC-002**: The Infer-axis and Solve-axis report methodologies and task categories are recognizable against at least one already-published external benchmark's results, so the numbers can be discussed in the same terms as that external benchmark rather than as an unverifiable in-house figure. (The Decide axis is exempt per FR-015 — see SC-007.)
 - **SC-003**: A technical reviewer outside the company, given only the report and its methodology, correctly ranks the four Infer-axis conditions and names the specific question categories where each underperforms, without needing to ask the team anything.
-- **SC-004**: Every run's report states the Gantry condition's tool-trust/override rate as a distinct figure, never merged into its accuracy number.
+- **SC-004**: Every Infer/Solve run's report states the Gantry condition's tool-trust/override rate as a distinct figure, never merged into its accuracy number.
 - **SC-005**: Re-running the harness against an unchanged scenario set and model version reproduces identical True/False classifications 100% of the time.
 - **SC-006**: Once a Solve-stage tool exists, running the Solve-axis comparison requires no new scenario-design or grading-methodology decisions — only execution against already-specified scenarios.
+- **SC-007**: The harness produces a complete Decide-axis report across the full condition roster (FR-018/FR-021) on its first run — unlike SC-001/SC-006, with no dependency to wait on first — with verdict-correctness and cited-reason-correctness reported as distinct figures, and the `Cannot_evaluate`-vs-guessing failure mode visible as its own breakout.
+- **SC-008**: No Decide-axis report shows `gantry_decide` at or above 98% verdict-correctness on first run against the FR-017 adversarial seed set; if one does, that is treated as a scenario-design defect to fix, not a result to publish (closes the tautology risk named in Edge Cases).
+- **SC-009**: Every Decide-axis report states the false-`Compliant` rate (FR-020) as its own headline figure, separate from and never averaged into overall verdict-correctness, for every condition including `gantry_decide`.
+- **SC-010**: Every LLM-involving Outcome in every axis carries a non-null `prompt_version`, token count, and cost figure (FR-022/FR-023); a Report missing any of these for an LLM condition is incomplete, not merely sparse.
+- **SC-011**: `gantry_decide`'s callable interface (the process boundary FR-013 depends on, see research.md) is exercised by an actual subprocess/CLI call from `benchmarks/grounding/`'s Python code in every Decide-axis run — never a hardcoded/in-OCaml-demo stand-in — so a "Decide axis ran" claim is evidence about the real integration path, not about a fixture.
 
 ## Assumptions
 
 - A minimal, good-faith RAG baseline (a simple semantic index over the same asserted facts rendered as short documents) is sufficient for this benchmark; it is a comparison floor, not a shippable RAG product.
 - A minimal naive-key-value baseline (current-value-only storage, no history) exists purely as a control to isolate what "having persistent state at all" buys you, separate from what time-travel/provenance buys on top of it.
-- "An existing, independently-maintained evaluation library" and "an existing, independently-published benchmark's task categories" (FR-004, FR-005) refer to the specific choices already settled in prior planning discussion for this feature's design phase — this spec records the requirement, not the specific product names, consistent with keeping implementation choices out of the specification itself.
+- "An existing, independently-maintained evaluation library" and "an existing, independently-published benchmark's task categories" (FR-004, FR-005) refer to the specific choices already settled in prior planning discussion for this feature's design phase — this spec records the requirement, not the specific product names, consistent with keeping implementation choices out of the specification itself. The Decide axis is the one exception to the benchmark-task-categories half of this (FR-015) — there is no published benchmark for grounded compliance-evidence evaluation to build on.
 - The underlying LLM is held constant and version-pinned within a single run across all conditions, so the comparison isolates the memory/reasoning architecture rather than model quality; cross-run comparisons across different model versions are informational, not treated as apples-to-apples.
-- Telecom field-compliance scenarios (job/technician/equipment facts) are synthetic, programmatically generated with known ground truth — not drawn from real FieldOS customer data, consistent with the fact-grounding-log feature's own demand-validation-stage scope. Real FieldOS evaluation data remains a future validation step (see specs/003's Assumptions), not a dependency of this harness being buildable.
+- Telecom field-compliance scenarios (job/technician/equipment facts) are synthetic, programmatically generated with known ground truth — not drawn from real FieldOS customer data, consistent with the fact-grounding-log feature's own demand-validation-stage scope. Real FieldOS evaluation data remains a future validation step (see specs/003's Assumptions), not a dependency of this harness being buildable. Decide-axis scenarios specifically should mirror specs/003's own requirement kinds (a numeric-threshold clause, an evidence-presence clause) as the synthetic basis, consistent with FR-015.
 - The Solve-axis user story is specified in full now but is explicitly blocked on a Solve-stage tool that does not yet exist (see `docs/adr/0005-solve-stage-asp-smt-dual-backend.md`, status Proposed, amended by `docs/adr/0013-reasoning-agent-pluggable-backend.md` — Solve is now a pluggable, shelled-out boundary rather than a from-scratch-build commitment, which changes what "a Solve-stage tool exists" means architecturally but not this spec's requirement); this feature does not include building that tool.
+- The Decide axis, uniquely among the three, has no blocked *existence* dependency: specs/003's `Decide.evaluate` kernel is real, running code (`lib/decide/decide.ml`) as of this revision. It does, however, have a real *integration* dependency that was previously assumed away: `lib/decide` has no callable process boundary yet (`bin/spike/decide_demo.ml` is a hardcoded demo with fixed inputs, not a CLI a Python condition can drive against arbitrary scenario input) — see research.md's Gantry condition integration (Decide axis) section for the stdin-JSON CLI contract this feature now specifies and SC-011 requires actually exercising. Bare `gantry_decide` is not an agent-loop/tool-call architecture the way `llm_with_gantry_decide` or the Infer/Solve Gantry conditions are, which is why FR-016 excludes only it, not the whole axis, from the tool-trust/override metric.

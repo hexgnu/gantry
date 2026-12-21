@@ -40,6 +40,42 @@ The "thing" a fact is about. Not a stored row of its own in v1 — it exists imp
 
 Not a separately stored entity — it's a *view* over `Fact` + `Transaction`: for any given `Fact`, its provenance is `{caller_identity, timestamp, transaction_id}` from its owning `Transaction`, plus (if one exists) a reference to the prior `Fact` for the same `(entity, attribute)` it superseded, and (if one exists) the later `Fact` that superseded it (FR-007).
 
+### Attribute Schema
+
+A versioned, closed vocabulary of legal `(entity, attribute)` shapes, added per the cross-spec consistency review: without this, any attribute name — including a one-character hallucination like `equipped_type` for `equipment_type` — springs into existence on first write, which is exactly the failure mode the grounding gate exists to catch and previously didn't (it only checked for empty strings). FR-012.
+
+| Field | Type | Notes |
+|---|---|---|
+| `attribute` | string, primary key | e.g. `measured_clearance_ft`, `equipment_type`. |
+| `value_kind` | enum: `string` \| `number` \| `boolean` \| `enum` | What shape `value` must be for this attribute. |
+| `allowed_values` | list of string, required if `value_kind = enum` | The closed set a caller may assert. |
+| `unit` | string, optional | e.g. `feet`. Informational for v1 — no unit conversion is performed. |
+| `max_provenance_class` | enum: `measured` \| `attested` \| `derived` \| `llm_extracted`, optional | The highest-trust class this attribute may ever be asserted at, independent of what the caller's channel allows (e.g. a safety-critical measurement attribute might cap at `measured`/`attested` even for a caller channel that's otherwise allowed to assert `derived` facts). Absent means no attribute-specific ceiling beyond the caller channel's own (see Caller Channel below). |
+
+**Validation rules**: `assert_fact`/`assert_facts` MUST reject any `(attribute, value)` pair that isn't declared here — per `attribute` name, per `value_kind` — rather than accepting an unknown attribute silently (FR-012). The schema is itself versioned (same discipline as `003`'s rule-set versioning, ADR-0022) so a schema change is an auditable event, not a silent drift.
+
+### Caller Channel
+
+Not a `Fact`-level field a caller declares about itself — a server-side registration, out of band from any individual `assert_fact` call, that determines the *ceiling* on `provenance_class` a given `caller_identity` is allowed to assert at. FR-013.
+
+| Field | Type | Notes |
+|---|---|---|
+| `caller_identity` | string, primary key | The same identifier `assert_fact` records per-fact. |
+| `max_provenance_class` | enum: `measured` \| `attested` \| `derived` \| `llm_extracted` | The highest class this channel may assert. An MCP agent session defaults to `llm_extracted` unless explicitly registered higher (e.g. with a sensor-integration credential for `measured`). |
+
+**Validation rules**: a fact's effective `provenance_class` is `min(caller's declared class, caller channel's max_provenance_class, attribute's max_provenance_class if set)` — the caller's own declaration can only *downgrade* trust, never upgrade it past what its channel and the target attribute both allow. This closes the gap in the original design (data-model.md's prior revision, per ADR-0018) that trusted a caller's self-declared `provenance_class` outright, at "the same trust level as `caller_identity`" — which was wrong, since `caller_identity` is supplied by the integrating application while `provenance_class` was, until this revision, filled in by whichever actor (frequently an LLM) has every incentive to claim a higher-trust class than it earned.
+
+### Source Span
+
+Required on any `Fact` whose effective `provenance_class` resolves to `llm_extracted`; absent otherwise. FR-014, closing the part of ADR-0014's "decoder's successful outputs are still only as trustworthy as the decoder itself" gap that a mechanical check can actually catch.
+
+| Field | Type | Notes |
+|---|---|---|
+| `source_text` | string | The original unstructured material (e.g. a technician's natural-language report) the value was extracted from. |
+| `quote` | string | The exact substring of `source_text` the caller claims supports `value`. |
+
+**Validation rules**: `assert_fact`/`assert_facts` MUST reject an `llm_extracted` fact missing either field, and MUST reject one where `quote` is not a literal substring of `source_text` — this is a mechanical, deterministic check (string containment), not a second model call. It does not verify the quote is *true*, only that it exists in the claimed source — a hallucinated quote that happens to also appear verbatim elsewhere in the source text would still pass; this is a real, named limit, not assumed solved.
+
 ## Relationships
 
 ```
@@ -49,21 +85,19 @@ Fact (0..1) ──supersedes──> (0..1) Fact        [same entity+attribute, e
 
 - Every `Fact` belongs to exactly one `Transaction`.
 - A `Fact` optionally supersedes exactly one prior `Fact` (the previous value for the same `(entity, attribute)`, if any existed) — this is a derived relationship (computed from `(entity, attribute, transaction_id)` ordering), not a stored foreign key, since storing it explicitly would require rewriting the prior fact on write, violating the never-mutate constraint.
+- `assert_fact`/`assert_facts` look up the asserted `attribute` against `Attribute Schema` and the effective `provenance_class` against `Caller Channel` (and `Attribute Schema.max_provenance_class` if set) before a `Transaction` is allowed to commit — both are gating lookups, not stored per-`Fact` data.
 
-## Storage shape (informs `gantry-factlog`, not prescriptive beyond this feature)
+## Storage engine (decided — see research.md)
 
-**Language/tooling note**: the storage engine and MCP SDK choices in
-[research.md](./research.md) were made under ADR-0002 (Rust) and are
-superseded by [ADR-0011](../../docs/adr/0011-ocaml-as-primary-language.md)
-(OCaml) — research.md flags this and needs its own Phase-0 research pass
-for OCaml-ecosystem equivalents before implementation starts. The shape
-below (two tables, EAVT-ordered fact index + transaction log) is the part
-of the design that's storage-engine-agnostic and still holds regardless
-of which OCaml library backs it:
+**Decision**: an in-memory two-table structure (the Fact index + Transaction log below), durable via a flat append-only log file replayed on startup — no embedded KV/database library, literal or otherwise. Settled during the cross-spec consistency review (2026-12-21): Datomic (JVM, reopens the FFI/subprocess isolation ADR-0008/0021 protect) and any FFI-bearing OCaml store (`ocaml-lmdb`, `sqlite3-ocaml`) are rejected for the same reason the original Rust plan rejected `rusqlite`; Irmin/`index` are rejected as solving a branch/merge/sync problem this feature doesn't have. At this feature's own stated scale (10k–100k facts, a single developer's local workload), the whole working set fits in memory, so a new dependency buys nothing FR-004–FR-009 need. Revisit only if real usage (post SC-005) outgrows memory-resident scale — not before.
+
+The shape (two tables, EAVT-ordered fact index + transaction log) is unchanged from the original research and is OCaml-ecosystem-agnostic — plain `Hashtbl`/`Map`, no FFI:
 
 - **Fact index** — key `(entity, attribute, transaction_id)`, value
   `(value, provenance_class, asof, valid_until)`.
 - **Transaction log** — key `transaction_id`, value `(timestamp, caller_identity)`.
+- **Attribute Schema table** — key `attribute`, value `(value_kind, allowed_values, unit, max_provenance_class)`, loaded at startup from a versioned config file (not asserted over the wire — schema changes are an operator action, not something an agent can trigger).
+- **Caller Channel table** — key `caller_identity`, value `max_provenance_class`, same loading story as Attribute Schema.
 
 "Current state of entity" (FR-004) = for each attribute present in the fact index under that entity, take the row with the highest `transaction_id`.
 "As of transaction T" (FR-005) = same, restricted to rows with `transaction_id ≤ T`.

@@ -48,6 +48,18 @@ addressed by provenance-class tracking (ADR-0012) and whatever benchmark
 work (spec 002, extended per ai-engineer's recommendation to benchmark
 against MiniCheck/AlignScore/FActScore) validates it empirically.
 
+**Update, 2026-12-21 cross-spec consistency review**: the success-path gap
+above is now partially closed, not just named. `specs/001-fact-grounding-log`
+adds a source-span requirement (its contracts/mcp-tools.md): an
+`llm_extracted` fact must carry a verbatim quote from the source text that
+supports the asserted value, and the quote's presence/support is checked
+mechanically before the fact is accepted — catching "well-typed but wrong
+value" (the highest-consequence failure mode: right shape, fabricated
+number) without a second model. This still doesn't fully resolve the gap
+(a hallucinated quote that happens to also appear verbatim in the source
+text, out of context, would pass) but it is a real, cheap, deterministic
+check where none existed before.
+
 ## Consequences
 - The extraction/decoder layer must be built to fail loudly and
   specifically at the type boundary, not to coerce ambiguous input into
@@ -64,3 +76,17 @@ against MiniCheck/AlignScore/FActScore) validates it empirically.
 - This does not replace adversarial/benchmark evaluation of the decoder's
   success path (ADR-0013, spec 002) — it only guarantees failures are
   visible, not that successes are correct.
+- **Review-queue severity axis (added 2026-12-21)**: not every decode
+  failure belongs in the human-review queue at the same weight. A
+  *transport*-level defect (markdown-wrapped JSON, a reasoning model's
+  `<think>` preamble, trailing prose around otherwise-valid JSON) is a
+  formatting problem the decode layer should eliminate deterministically
+  — via grammar/JSON-schema-constrained generation (e.g. a `format`
+  parameter, GBNF) — logged, not queued. A *content*-level defect (an
+  attribute outside the schema, FR-012 in spec 001; an unparseable value;
+  a source-span that doesn't support the claimed value, see the Update
+  above) is what the review queue exists for. Conflating the two means
+  the queue fills with formatting noise and the real, decision-relevant
+  failures get buried in it — "fail loudly" and "usable queue" are in
+  direct tension without this distinction, and this ADR's original
+  Decision was silent on it.

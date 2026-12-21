@@ -38,7 +38,13 @@
   published work without naming the specific products — those names are
   recorded in Assumptions and will carry into the plan's Technical Context,
   consistent with keeping implementation choices out of the specification.
-- User Story 3 (Solve axis) is intentionally specified as P3/blocked rather
+- User Story 4 (Solve axis) is intentionally specified as P3/blocked rather
   than deferred out of the spec entirely — this keeps the Infer-axis and
   future Solve-axis methodology consistent without pretending the Solve
   axis is runnable today.
+- User Story 2 (Decide axis) was added 2026-12-21 after a cross-spec
+  consistency pass found the original two axes could never produce a
+  benchmark number for specs/003 — the most real, partner-validated
+  feature Gantry has. Unlike Infer/Solve, this axis has no dependency to
+  wait on (specs/003's kernel already exists), so it's P1 alongside the
+  Infer axis rather than blocked like Solve.

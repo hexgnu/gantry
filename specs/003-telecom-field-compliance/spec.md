@@ -47,112 +47,113 @@ UI Gantry owns itself."
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Compute the correct checklist from a known fact set (Priority: P1)
+### User Story 1 - Evaluate whether captured evidence satisfies one requirement (Priority: P1)
 
-A field technician (or the system on their behalf) has an initial set of
-facts about a job (job type, site conditions, equipment present). Given
-those facts and the applicable compliance rule set, the system computes
-the full set of requirements/next-steps that currently apply — the
-baseline "what do I need to do" answer, with no re-derivation involved
-yet.
+A field technician (or the system on their behalf) has captured evidence
+for one specific compliance requirement on a job (a measurement, a photo,
+a structured response). Given that evidence and the applicable rule's
+clause, the system determines whether the requirement is satisfied — and
+if not, grounds the specific reason in the clause, not a generic failure.
+This does not compute a checklist of what else applies to the job; that
+is owned by the existing field-compliance application (see Revision Note)
+and is out of scope here.
 
-**Why this priority**: Without a correct baseline computation, there's no
-foundation for the dynamic/re-derivation story that's the actual point of
-this feature. This also is the first real exercise of the grounding gate
-and the Decide-stage structural-soundness check (ADR-0017) — if this
-doesn't work, nothing downstream can be trusted either.
+**Why this priority**: Without a correct single-requirement evaluation,
+there's no foundation for anything else this feature does. This also is
+the first real exercise of the grounding gate and the Decide-stage
+structural-soundness check (ADR-0017) — if this doesn't work, nothing
+downstream can be trusted either.
 
-**Independent Test**: Given a historical job's starting fact set and its
-real-world outcome/requirement list (from partner data), compute the
-checklist and compare against what was actually required — independent of
+**Independent Test**: Given a historical job's captured evidence for one
+requirement and its real-world pass/fail outcome, evaluate it and compare
+the verdict against what the partner actually determined — independent of
 whether any re-derivation or solver integration exists.
 
 **Acceptance Scenarios**:
 
-1. **Given** a complete, correctly-grounded fact set for a job, **When**
-   the checklist is computed, **Then** it matches the compliance rule
-   set's required next-steps for those facts, with a full execution trace
-   (which rule/row produced each item).
-2. **Given** a fact set with a gap the rule set has no coverage for (no
-   row matches, no default), **When** the checklist is computed, **Then**
-   the system reports that gap explicitly and routes it to human review
-   (ADR-0014) — never a silently incomplete checklist.
+1. **Given** a complete, correctly-grounded set of evidence facts for one
+   requirement, **When** the requirement is evaluated, **Then** the
+   verdict is `Compliant`, `Non_compliant` (with the specific clause and
+   reason), or `Cannot_evaluate` (with the specific reason), citing the
+   clause in every case.
+2. **Given** a required measurement or evidence item was never captured
+   (not a violation — a gap in what's known), **When** the requirement is
+   evaluated, **Then** the verdict is `Cannot_evaluate`, distinct from
+   `Non_compliant` — an unproven requirement is never reported as either a
+   pass or a proven violation.
 3. **Given** a fact that fails to ground (missing required field, value
-   outside a declared set), **When** the checklist computation is
-   attempted, **Then** that specific fact is routed to human review
-   (ADR-0014) with the reason, checklist computation proceeds with the
-   remaining grounded facts, AND the checklist carries that pending-review
-   fact's area as a non-actionable/stop-work item — **never** a checklist
-   that reads as complete and happens to be less restrictive than reality
-   because the blocking fact hasn't resolved yet (see Edge Cases: this was
-   flagged as backwards in an earlier draft of this spec and corrected
-   here).
+   outside a declared set), **When** evaluation is attempted, **Then**
+   that specific fact is routed to human review (ADR-0014) with the
+   reason, AND the requirement's verdict is `Cannot_evaluate` for the area
+   that fact would affect — **never** a `Compliant` verdict that happens
+   to be less restrictive than reality because the blocking fact hasn't
+   resolved yet (see Edge Cases: this was flagged as backwards in an
+   earlier draft of this spec and corrected here).
 
 ---
 
-### User Story 2 - Checklist changes correctly when a new fact is discovered (Priority: P1)
+### User Story 2 - Verdict changes correctly when new evidence is captured (Priority: P1)
 
-Partway through a job, the technician discovers something new (an
-unexpected condition, a different equipment type, a code violation in
-existing work). That fact is asserted into the fact log. The checklist is
-recomputed — in v1, as a fresh batch computation over the updated fact
-set, not a live streaming update — and must correctly reflect the new
-requirement(s) the new fact introduces, including removing now-irrelevant
-items and adding newly-required ones.
+Partway through a job, the technician captures additional or corrected
+evidence relevant to a requirement already evaluated (a re-measurement, a
+corrected equipment type, a newly-discovered condition). That evidence is
+asserted into the fact log. The requirement is re-evaluated — in v1, as a
+fresh batch re-evaluation over the updated fact set, not a live streaming
+update — and the verdict must correctly reflect the new evidence.
 
 **Why this priority**: This is the actual differentiator this feature
-exists to prove — a fixed, point-in-time checklist is something any
-generic form or basic LLM prompt can produce; a checklist that correctly
-changes shape when the facts change, with a traceable reason, is what a
-plain LLM-with-guardrails competitor can't easily fake. Equal priority to
-User Story 1 because an untested baseline makes this story unverifiable.
+exists to prove — a one-shot evaluation is something any generic form or
+basic LLM prompt can produce; a verdict that correctly changes, with a
+traceable reason, when the evidence changes is what a plain
+LLM-with-guardrails competitor can't easily fake. Equal priority to User
+Story 1 because an untested baseline makes this story unverifiable.
 
 **Why batch, not streaming, for v1**: true incremental re-derivation
 (only recompute what the new fact actually affects, live, as it's
 asserted) is a real incremental-Datalog engineering problem — this
 session's technical review flagged it as the second-largest native-
-engineering investment in the whole architecture. Batch re-derivation
-(recompute the whole checklist fresh from the full updated fact set)
-proves the same correctness property — the checklist changes, correctly,
-when facts change — without requiring that engine to exist yet. Streaming
-is a tracked v1.1+ upgrade, not a v1 requirement.
+engineering investment in the whole architecture. Batch re-evaluation
+(recompute the verdict fresh from the full updated fact set) proves the
+same correctness property — the verdict changes, correctly, when evidence
+changes — without requiring that engine to exist yet. Streaming is a
+tracked v1.1+ upgrade, not a v1 requirement.
 
-**Independent Test**: Take a historical job's fact sequence (initial facts,
-then a later-discovered fact), compute the checklist at both points, and
-confirm the second checklist matches what the rule set requires given the
-full updated fact set — including that it's provably different from the
-first wherever the new fact changed what's required.
+**Independent Test**: Take a historical job's evidence sequence (initial
+capture, then a later correction or addition), evaluate the requirement at
+both points, and confirm the second verdict matches what the clause
+requires given the full updated evidence — including that it's provably
+different from the first wherever the new evidence changed the outcome.
 
 **Acceptance Scenarios**:
 
-1. **Given** a checklist computed from an initial fact set, **When** a new
-   fact is asserted that changes which rule-set rows apply, **Then**
-   recomputing the checklist against the updated fact set produces a
-   checklist that correctly adds/removes items versus the first
-   computation, with a trace showing which new fact caused each change.
-2. **Given** a new fact that does *not* change what's required (confirms
-   an existing assumption, doesn't trigger any different row), **When**
-   the checklist is recomputed, **Then** it is unchanged — recomputation
-   must not introduce spurious differences.
-3. **Given** two facts asserted in sequence that are mutually
-   inconsistent for the same attribute (a correction, not a contradiction
-   — e.g. "equipment type: X" then "equipment type: Y"), **When** the
-   checklist is recomputed, **Then** it reflects only the latest
-   (corrected) value, consistent with the fact log's supersession
-   semantics (spec 001).
+1. **Given** a verdict computed from an initial evidence set, **When** new
+   evidence is asserted that changes whether the requirement is satisfied,
+   **Then** re-evaluating against the updated fact set produces a verdict
+   that correctly differs from the first, with the specific fact that
+   caused the change cited in the new verdict's reason.
+2. **Given** new evidence that does *not* change whether the requirement
+   is satisfied, **When** the requirement is re-evaluated, **Then** the
+   verdict is unchanged — re-evaluation must not introduce spurious
+   differences.
+3. **Given** two facts asserted in sequence that are mutually inconsistent
+   for the same attribute (a correction, not a contradiction — e.g.
+   "equipment type: X" then "equipment type: Y"), **When** the requirement
+   is re-evaluated, **Then** it reflects only the latest (corrected)
+   value, consistent with the fact log's supersession semantics (spec
+   001).
 
 ---
 
-### User Story 3 - Guide a choice among multiple valid next-steps, only if one is found (Priority: P3)
+### User Story 3 - Resolve a requirement with more than one valid way to be satisfied, only if one is found (Priority: P3)
 
-If historical job data surfaces a real case where more than one next-step
-is validly required-compliant under the current facts, and choosing
-between them depends on a real constraint (e.g. technician availability,
-time window, sequencing dependency) rather than being arbitrary, the
-system should narrow an LLM's output to only the solver-validated valid
-choices (the "constrain-then-generate" pattern from this session's design
-conversation) rather than letting it generate freely or picking
-arbitrarily.
+If historical job data surfaces a real case where a single requirement
+can be validly satisfied by more than one combination of evidence (e.g.
+"show clearance ≥ 5ft, OR show an approved mitigation plan"), and
+choosing which applies depends on a real constraint rather than being
+arbitrary, the system should narrow an LLM's explanation of the verdict to
+only the solver-validated valid combinations (the "constrain-then-
+generate" pattern from this session's design conversation) rather than
+letting it generate freely or picking arbitrarily.
 
 **Why this priority**: Explicitly conditional and lowest priority — this
 story only has a reason to exist if User Stories 1-2 surface a real case
@@ -165,29 +166,31 @@ correctly never built for v1, not a failure to complete it.
 
 **Independent Test**: Once (and only once) a historical case with genuine
 combinatorial choice is identified, confirm the solver-backed candidate
-set is correct (matches all and only the valid next-steps), and that an
-LLM asked to proceed is constrained to that set rather than free-generating.
+set is correct (matches all and only the valid satisfying combinations),
+and that an LLM asked to explain the verdict is constrained to that set
+rather than free-generating.
 
 **Acceptance Scenarios**:
 
-1. **Given** a historical job case with more than one compliant valid
-   next-step under a real constraint, **When** the reasoning-backend
-   boundary (ADR-0013/0019) is invoked, **Then** it returns exactly the
-   set of constraint-satisfying choices, with the constraint that ruled
-   out each excluded option.
-2. **Given** that candidate set, **When** an LLM is asked to recommend
-   the next step, **Then** its output is restricted to the returned set —
-   an output outside that set is rejected, not passed through.
+1. **Given** a historical case where a requirement has more than one
+   compliant way to be satisfied under a real constraint, **When** the
+   reasoning-backend boundary (ADR-0013/0019) is invoked, **Then** it
+   returns exactly the set of constraint-satisfying combinations, with the
+   constraint that ruled out each excluded option.
+2. **Given** that candidate set, **When** an LLM is asked to explain or
+   recommend among them, **Then** its output is restricted to the
+   returned set — an output outside that set is rejected, not passed
+   through.
 
 ---
 
 ### Edge Cases
 
 - What happens when the rule set itself changes (a new code revision)
-  mid-job? The rule-set version in effect at computation time is recorded
-  with the checklist (ADR-0022); a later rule-set change doesn't
-  retroactively alter an already-computed checklist, but a fresh
-  recomputation after the change uses the new version and may differ —
+  mid-job? The rule-set version in effect at evaluation time is recorded
+  with the verdict (ADR-0022); a later rule-set change doesn't
+  retroactively alter an already-computed verdict, but a fresh
+  re-evaluation after the change uses the new version and may differ —
   this difference must be traceable to the rule-set version change, not
   mistaken for a fact-driven change.
 - What happens when two technicians (or a technician and an automated
@@ -201,14 +204,14 @@ LLM asked to proceed is constrained to that set rather than free-generating.
   but is not considered validated until real historical data confirms it.
 - **What happens while a grounding-failure fact sits in human review**
   (the "technician in a crawlspace" case)? The default MUST be stop-work,
-  not proceed-with-what-grounded: a checklist with any pending-review item
-  is non-actionable for the area that fact would affect until it resolves
-  — the system never silently serves a *less* restrictive checklist than
-  reality just because a blocking fact hasn't cleared review. This
-  corrects FR-002/US1-AC3's original phrasing, which (as first drafted)
-  read as "proceed regardless," the opposite of the safe default.
+  not proceed-with-what-grounded: a verdict for the requirement that
+  pending-review fact would affect MUST be `Cannot_evaluate`, never
+  `Compliant` — the system never silently reports a *less* restrictive
+  verdict than reality just because a blocking fact hasn't cleared review.
+  This corrects FR-002/US1-AC3's original phrasing, which (as first
+  drafted) read as "proceed regardless," the opposite of the safe default.
 - What happens when evaluation time itself changes between two
-  recomputations with no new or changed fact (a `valid_until` elapses
+  re-evaluations with no new or changed fact (a `valid_until` elapses
   between runs)? This must be distinguishable from a fact-driven or
   rule-set-driven change — see FR-009.
 - **Known v1 limitation, not solved by this spec**: a `Derived` fact
@@ -226,52 +229,55 @@ LLM asked to proceed is constrained to that set rather than free-generating.
 
 ### Functional Requirements
 
-- **FR-001**: System MUST compute a checklist (the full set of currently-
-  applicable compliance requirements/next-steps) from a given grounded
-  fact set and a specific rule-set version, with a full execution trace
-  (ADR-0017).
+- **FR-001**: System MUST evaluate whether a given grounded fact set
+  satisfies one specified compliance requirement, producing a verdict —
+  `Compliant`, `Non_compliant` (citing the specific clause and reason), or
+  `Cannot_evaluate` (citing the specific reason) — never a generic
+  pass/fail with no cited clause. This evaluates one requirement at a
+  time; it does not compute the set of requirements that apply to a job
+  (see Revision Note/Assumptions — that is owned by the existing
+  field-compliance application).
 - **FR-002**: System MUST reject any fact that fails to ground (ADR-0011/
   0018/0019) by routing it to human review (ADR-0014) with a specific
   reason, rather than silently coercing, skipping, or retrying it.
-- **FR-003**: System MUST recompute the checklist, on demand, against a
+- **FR-003**: System MUST re-evaluate a requirement, on demand, against a
   full updated fact set (batch, not streaming, for v1) and the result
-  MUST correctly reflect every fact-driven change — additions, removals,
-  and no-changes — with each change traceable to the specific fact that
-  caused it.
-- **FR-004**: System MUST record, with every computed checklist, the
-  rule-set version (ADR-0022) used, so a later rule-set change is never
-  confused with a fact-driven change.
-- **FR-005**: System MUST report a gap in rule-set coverage (no row
-  matches a given fact combination, no default) explicitly, never as a
-  silently incomplete checklist, AND MUST treat a fact stuck in human
-  review (FR-002) the same way — a checklist is never served as complete
-  while a fact that could affect it is still unresolved; the affected area
-  defaults to stop-work/non-actionable, not to "proceed on what's
-  grounded so far."
+  MUST correctly reflect every fact-driven change to the verdict —
+  including no-change — traceable to the specific fact that caused it.
+- **FR-004**: System MUST record, with every verdict, the rule-set
+  version (ADR-0022) used, so a later rule-set change is never confused
+  with a fact-driven change.
+- **FR-005**: System MUST return `Cannot_evaluate` (never `Compliant` or
+  a silently-assumed `Non_compliant`) when a required fact is missing,
+  not yet grounded, or stuck in human review (FR-002) — the verdict for
+  that requirement defaults to stop-work/non-actionable, not to "proceed
+  on what's grounded so far."
 - **FR-006 (corrected — see Edge Cases/this FR's original phrasing
   conflicted with FR-001/ADR-0017)**: System MUST NOT invoke the
-  reasoning-backend boundary (ADR-0013/0019/0023) for a **job-scoped
-  enumeration or optimization query** (asking "what are the valid choices
-  for *this* job") unless a specific historical case has been identified
-  that requires genuine combinatorial choice under a real constraint —
-  this gate applies only to that query shape. It does NOT apply to a
-  **rule-set-level satisfiability/validity query** (checking the rule
-  set's own exhaustiveness/non-overlap/non-contradiction, ADR-0017) —
-  that query is mandatory for every rule-set version regardless of this
-  gate, since ADR-0017 already requires it unconditionally. Conflating
-  these two query shapes under one ban is what made the original FR-006
-  contradict FR-001; they are now distinguished explicitly.
-- **FR-007**: Where FR-006's job-scoped-query gate is met and a reasoning
-  backend is invoked for that purpose, any LLM-generated recommendation
-  MUST be restricted to the backend's returned valid-choice set; an
-  out-of-set recommendation MUST be rejected, not passed through.
+  reasoning-backend boundary (ADR-0013/0019/0023) for a **requirement-
+  scoped enumeration or optimization query** (asking "what are the valid
+  ways this specific requirement can be satisfied") unless a specific
+  historical case has been identified that requires genuine combinatorial
+  choice under a real constraint — this gate applies only to that query
+  shape. It does NOT apply to a **rule-set-level satisfiability/validity
+  query** (checking the rule set's own exhaustiveness/non-overlap/non-
+  contradiction, ADR-0017) — that query is mandatory for every rule-set
+  version regardless of this gate, since ADR-0017 already requires it
+  unconditionally. Conflating these two query shapes under one ban is
+  what made the original FR-006 contradict FR-001; they are now
+  distinguished explicitly.
+- **FR-007**: Where FR-006's requirement-scoped-query gate is met and a
+  reasoning backend is invoked for that purpose, any LLM-generated
+  explanation or recommendation MUST be restricted to the backend's
+  returned valid-combination set; an out-of-set recommendation MUST be
+  rejected, not passed through.
 - **FR-008**: System MUST NOT implement true streaming/incremental
-  re-derivation in v1 — batch recomputation on demand is the full v1
+  re-derivation in v1 — batch re-evaluation on demand is the full v1
   requirement; this is an explicit descope, not an oversight.
-- **FR-009**: Every checklist recomputation MUST record the evaluation
+- **FR-009**: Every requirement re-evaluation MUST record the evaluation
   timestamp used for freshness checks (ADR-0018's `is_current`),
   alongside the rule-set version (FR-004). A diff between two
-  computations MUST be classified as fact-driven, rule-set-version-driven,
+  evaluations MUST be classified as fact-driven, rule-set-version-driven,
   or expiry-driven (a `valid_until` elapsing between runs with no new
   fact and no rule-set change) — these are three distinct causes and MUST
   NOT be conflated; a technician needs to know "you no longer need this"
@@ -290,46 +296,52 @@ LLM asked to proceed is constrained to that set rather than free-generating.
 - **Compliance Rule Set**: the versioned (ADR-0022) Decide-stage decision
   table (ADR-0017) encoding which requirements apply under which fact
   combinations, for a given code/standard/installation guideline.
-- **Checklist**: the computed output — the set of currently-applicable
-  requirements/next-steps for a Job's current fact set under a specific
-  Compliance Rule Set version, with its execution trace.
-- **Checklist Item**: one requirement/next-step within a Checklist,
-  traceable to the specific rule-set row(s) and fact(s) that produced it.
+- **Requirement**: one specific, citable clause from a Compliance Rule Set
+  — what this feature evaluates one of at a time (e.g. a minimum-clearance
+  bound, or a required-evidence check). Not a checklist entry; this
+  feature doesn't own enumerating which Requirements apply to a Job (see
+  Assumptions).
+- **Verdict**: the output of evaluating one Requirement against a Job's
+  current grounded facts — `Compliant`, `Non_compliant` (with clause +
+  reason), or `Cannot_evaluate` (with reason) — carrying the rule-set
+  version and evaluation timestamp it was computed under (FR-004/FR-009).
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Given a historical job's starting fact set and its
-  real-world required-actions record, every validation case provided by
-  the design partner resolves to exactly one of three dispositions: (a)
-  the computed checklist matches the real-world record, (b) a mismatch is
-  traced to a specific, named rule-set gap (FR-005), or (c) the
-  historical job itself was non-compliant with its own applicable rule
-  set — this third disposition is the product's actual value (catching a
-  real miss), not a failure of this criterion, and MUST be distinguished
-  from (b) rather than folded into "unexplained discrepancy."
-- **SC-002**: Given a historical job's fact sequence (initial facts, then
-  a later-discovered fact that's known to have changed requirements), the
-  recomputed checklist correctly differs from the first in 100% of such
-  validation cases, with each difference traceable to the specific fact
-  that caused it.
-- **SC-003**: Zero facts used in any computed checklist lack provenance
-  class and validity-window data (ADR-0018) — no exceptions, no
-  "legacy"/ungrounded fact path.
+- **SC-001**: Given a historical job's requirement and the evidence
+  captured for it, plus the real-world determination the partner actually
+  made, every validation case resolves to exactly one of three
+  dispositions: (a) the computed verdict matches the real-world
+  determination, (b) a mismatch is traced to a specific, named rule-set
+  gap (FR-005), or (c) the historical job itself was non-compliant with
+  its own applicable requirement — this third disposition is the
+  product's actual value (catching a real miss), not a failure of this
+  criterion, and MUST be distinguished from (b) rather than folded into
+  "unexplained discrepancy."
+- **SC-002**: Given a historical job's evidence sequence (initial capture,
+  then a later correction/addition known to have changed the outcome),
+  the re-evaluated verdict correctly differs from the first in 100% of
+  such validation cases, with each difference traceable to the specific
+  fact that caused it.
+- **SC-003**: Zero facts used in any verdict lack provenance class and
+  validity-window data (ADR-0018) — no exceptions, no "legacy"/ungrounded
+  fact path.
 - **SC-004 (corrected — restated as a checkable test, not a count)**:
   Zero historical validation cases exhibit the concrete trigger for
-  FR-006's job-scoped-query gate: two or more jobs with *identical*
-  grounded fact sets that recorded *different* compliant actions, where
-  the rule set's hit policy doesn't already determine the choice between
-  them. If even one such case is found, that's the signal (per FR-006)
-  to scope User Story 3 in — this is mechanically checkable against the
-  historical data, not a judgment call, and is not a failure of this
-  feature's scoping either way.
+  FR-006's requirement-scoped-query gate: two or more cases with
+  *identical* grounded evidence for the same requirement that recorded
+  *different* compliant determinations, where the rule set's hit policy
+  doesn't already determine the choice between them. If even one such
+  case is found, that's the signal (per FR-006) to scope User Story 3 in
+  — this is mechanically checkable against the historical data, not a
+  judgment call, and is not a failure of this feature's scoping either
+  way.
 - **SC-005**: A technical reviewer at the design partner (Onevizion or a
-  carrier), given the checklist output and its trace for a historical job,
-  can independently confirm whether the computed checklist was correct
-  without being told the answer first.
+  carrier), given the verdict and its cited reason for a historical job's
+  requirement, can independently confirm whether it was correct without
+  being told the answer first.
 
 ## Assumptions
 
@@ -365,16 +377,16 @@ LLM asked to proceed is constrained to that set rather than free-generating.
   whatever integration contract gets defined when this feature is
   planned (not a specification question here).
 - Per FR-006/FR-008, this spec deliberately does not include: a
-  from-scratch incremental Datalog engine, a job-scoped Solve-stage/ASP
-  integration, or an LLM-reasoning-agent integration — note FR-006 (as
-  corrected) still requires the mandatory rule-set-level soundness query
-  through the same boundary; what's excluded is only the job-scoped
-  choice query. All three excluded pieces are real, independently-
-  trackable future features if validated need emerges, not
+  from-scratch incremental Datalog engine, a requirement-scoped Solve-
+  stage/ASP integration, or an LLM-reasoning-agent integration — note
+  FR-006 (as corrected) still requires the mandatory rule-set-level
+  soundness query through the same boundary; what's excluded is only the
+  requirement-scoped choice query. All three excluded pieces are real,
+  independently-trackable future features if validated need emerges, not
   silently-assumed parts of this one.
-- A computed checklist MUST persist the exact fact-set snapshot (which
+- A computed verdict MUST persist the exact fact-set snapshot (which
   facts, which rule-set version, which evaluation timestamp per FR-009)
-  it was computed from — without this, a shown checklist isn't actually
+  it was computed from — without this, a shown verdict isn't actually
   replayable under ADR-0022's guarantee, it's just a result that happened
   once. This is a requirement this spec's first draft left implicit;
   stated explicitly here.
