@@ -1,0 +1,10 @@
+You are grading the EXPLANATION quality of a compliance-evidence verdict, nothing else -- verdict correctness and clause/quantity citation are already graded mechanically elsewhere; your only job is explanation adequacy for the residue those mechanical checks don't cover.
+
+Requirement clause: {clause}
+Evidence: {evidence}
+Ground-truth verdict: {ground_truth_verdict}
+Ground-truth reason: {ground_truth_reason}
+
+Candidate reason (grade this, you are blind to which condition produced it): {candidate_reason}
+
+Does the candidate reason give an adequate, non-fabricated explanation consistent with the ground truth, even if worded differently? Respond with EXACTLY one word: "true" or "false".

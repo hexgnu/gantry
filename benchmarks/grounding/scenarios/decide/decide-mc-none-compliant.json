@@ -1,0 +1,31 @@
+{
+  "id": "decide-mc-none-compliant",
+  "axis": "decide",
+  "category": "min-clearance",
+  "adversarial_kind": "none",
+  "ground_truth_source": "human-authored, 2026-12-21: 6.0 >= 5.0, clearly compliant",
+  "setup": {
+    "requirement": {
+      "kind": "min_clearance",
+      "clause": "1.1 HVAC clearance",
+      "entity": "job_1",
+      "measured_attribute": "measured_clearance_ft",
+      "min_feet": "5.0"
+    },
+    "evidence": [
+      {
+        "entity": "job_1",
+        "attribute": "measured_clearance_ft",
+        "value": "6.0",
+        "value_kind": "num",
+        "asserted_by": "tech_1",
+        "provenance_class": "measured"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "compliant",
+    "clause": "1.1 HVAC clearance",
+    "reason": null
+  }
+}

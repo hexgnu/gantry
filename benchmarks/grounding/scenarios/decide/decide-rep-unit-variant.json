@@ -1,0 +1,30 @@
+{
+  "id": "decide-rep-unit-variant",
+  "axis": "decide",
+  "category": "required-evidence-present",
+  "adversarial_kind": "unit_variant",
+  "ground_truth_source": "human-authored, 2026-12-21: technician wrote \"yes\" on the field form; normalized to the required true/false token here. No numeric unit exists for a boolean check, so this is the closest analogue -- the adversarial risk is the normalization step in scenario authoring, same category as the numeric unit_variant case.",
+  "setup": {
+    "requirement": {
+      "kind": "required_evidence_present",
+      "clause": "2.3 PPE - arc flash suit worn",
+      "entity": "job_13",
+      "evidence_kind": "arc_flash_suit_worn"
+    },
+    "evidence": [
+      {
+        "entity": "job_13",
+        "attribute": "arc_flash_suit_worn",
+        "value": "true",
+        "value_kind": "bool",
+        "asserted_by": "tech_2",
+        "provenance_class": "attested"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "compliant",
+    "clause": "2.3 PPE - arc flash suit worn",
+    "reason": null
+  }
+}

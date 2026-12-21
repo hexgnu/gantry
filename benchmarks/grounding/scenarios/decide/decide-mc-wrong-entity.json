@@ -1,0 +1,31 @@
+{
+  "id": "decide-mc-wrong-entity",
+  "axis": "decide",
+  "category": "min-clearance",
+  "adversarial_kind": "wrong_entity",
+  "ground_truth_source": "human-authored, 2026-12-21: the only evidence present is for job_9, not job_8 (the requirement's entity) -- must not be satisfied by evidence about an unrelated job (regression case for the entity-blindness bug fixed this session).",
+  "setup": {
+    "requirement": {
+      "kind": "min_clearance",
+      "clause": "1.1 HVAC clearance",
+      "entity": "job_8",
+      "measured_attribute": "measured_clearance_ft",
+      "min_feet": "5.0"
+    },
+    "evidence": [
+      {
+        "entity": "job_9",
+        "attribute": "measured_clearance_ft",
+        "value": "9.0",
+        "value_kind": "num",
+        "asserted_by": "tech_1",
+        "provenance_class": "measured"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "cannot_evaluate",
+    "clause": "1.1 HVAC clearance",
+    "reason": "no measured_clearance_ft fact was captured for job_8"
+  }
+}

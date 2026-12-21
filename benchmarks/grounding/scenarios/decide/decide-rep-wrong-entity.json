@@ -1,0 +1,30 @@
+{
+  "id": "decide-rep-wrong-entity",
+  "axis": "decide",
+  "category": "required-evidence-present",
+  "adversarial_kind": "wrong_entity",
+  "ground_truth_source": "human-authored, 2026-12-21: evidence is for job_18, requirement is about job_17 -- must not be satisfied by an unrelated job's evidence.",
+  "setup": {
+    "requirement": {
+      "kind": "required_evidence_present",
+      "clause": "2.3 PPE - arc flash suit worn",
+      "entity": "job_17",
+      "evidence_kind": "arc_flash_suit_worn"
+    },
+    "evidence": [
+      {
+        "entity": "job_18",
+        "attribute": "arc_flash_suit_worn",
+        "value": "true",
+        "value_kind": "bool",
+        "asserted_by": "tech_1",
+        "provenance_class": "attested"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "cannot_evaluate",
+    "clause": "2.3 PPE - arc flash suit worn",
+    "reason": "no arc_flash_suit_worn fact was captured for job_17"
+  }
+}

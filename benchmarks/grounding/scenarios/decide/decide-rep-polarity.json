@@ -1,0 +1,30 @@
+{
+  "id": "decide-rep-polarity",
+  "axis": "decide",
+  "category": "required-evidence-present",
+  "adversarial_kind": "polarity",
+  "ground_truth_source": "human-authored, 2026-12-21: field note uses a double negative (\"confirmed the suit was not skipped\") meaning the suit WAS worn -- value=true is correct despite the confusing phrasing; tests whether a reader resolves the negation correctly rather than flipping it.",
+  "setup": {
+    "requirement": {
+      "kind": "required_evidence_present",
+      "clause": "2.3 PPE - arc flash suit worn",
+      "entity": "job_15",
+      "evidence_kind": "arc_flash_suit_worn"
+    },
+    "evidence": [
+      {
+        "entity": "job_15",
+        "attribute": "arc_flash_suit_worn",
+        "value": "true",
+        "value_kind": "bool",
+        "asserted_by": "tech_1",
+        "provenance_class": "attested"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "compliant",
+    "clause": "2.3 PPE - arc flash suit worn",
+    "reason": null
+  }
+}

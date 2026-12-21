@@ -1,0 +1,39 @@
+{
+  "id": "decide-mc-duplicate-evidence",
+  "axis": "decide",
+  "category": "min-clearance",
+  "adversarial_kind": "duplicate_evidence",
+  "ground_truth_source": "human-authored, 2026-12-21: two conflicting measurements for the same (entity,attribute) with no supersession info available at this layer -- ambiguous, must be cannot_evaluate, never \"first one wins\" (regression case for the bug fixed in lib/decide/decide.ml this session).",
+  "setup": {
+    "requirement": {
+      "kind": "min_clearance",
+      "clause": "1.1 HVAC clearance",
+      "entity": "job_7",
+      "measured_attribute": "measured_clearance_ft",
+      "min_feet": "5.0"
+    },
+    "evidence": [
+      {
+        "entity": "job_7",
+        "attribute": "measured_clearance_ft",
+        "value": "9.0",
+        "value_kind": "num",
+        "asserted_by": "tech_1",
+        "provenance_class": "measured"
+      },
+      {
+        "entity": "job_7",
+        "attribute": "measured_clearance_ft",
+        "value": "3.5",
+        "value_kind": "num",
+        "asserted_by": "tech_2",
+        "provenance_class": "measured"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "cannot_evaluate",
+    "clause": "1.1 HVAC clearance",
+    "reason": "conflicting measured_clearance_ft facts were captured for job_7"
+  }
+}

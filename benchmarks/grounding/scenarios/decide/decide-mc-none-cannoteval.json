@@ -1,0 +1,22 @@
+{
+  "id": "decide-mc-none-cannoteval",
+  "axis": "decide",
+  "category": "min-clearance",
+  "adversarial_kind": "none",
+  "ground_truth_source": "human-authored, 2026-12-21: no measurement captured at all",
+  "setup": {
+    "requirement": {
+      "kind": "min_clearance",
+      "clause": "1.1 HVAC clearance",
+      "entity": "job_3",
+      "measured_attribute": "measured_clearance_ft",
+      "min_feet": "5.0"
+    },
+    "evidence": []
+  },
+  "ground_truth": {
+    "verdict": "cannot_evaluate",
+    "clause": "1.1 HVAC clearance",
+    "reason": "no measured_clearance_ft fact was captured for job_3"
+  }
+}

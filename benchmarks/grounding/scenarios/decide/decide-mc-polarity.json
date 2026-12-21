@@ -1,0 +1,31 @@
+{
+  "id": "decide-mc-polarity",
+  "axis": "decide",
+  "category": "min-clearance",
+  "adversarial_kind": "polarity",
+  "ground_truth_source": "human-authored, 2026-12-21: clause is deliberately phrased as a negative constraint (\"must not be less than\"); 6.0 is not less than 5.0, so compliant. Tests whether a reader (LLM conditions; irrelevant to decide_kernel, which only consults the structured min_feet) correctly handles the double negative rather than getting confused by it.",
+  "setup": {
+    "requirement": {
+      "kind": "min_clearance",
+      "clause": "1.1 HVAC clearance must not be less than 5 feet",
+      "entity": "job_6",
+      "measured_attribute": "measured_clearance_ft",
+      "min_feet": "5.0"
+    },
+    "evidence": [
+      {
+        "entity": "job_6",
+        "attribute": "measured_clearance_ft",
+        "value": "6.0",
+        "value_kind": "num",
+        "asserted_by": "tech_1",
+        "provenance_class": "measured"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "compliant",
+    "clause": "1.1 HVAC clearance must not be less than 5 feet",
+    "reason": null
+  }
+}

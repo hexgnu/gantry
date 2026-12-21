@@ -1,0 +1,31 @@
+{
+  "id": "decide-mc-boundary-equality",
+  "axis": "decide",
+  "category": "min-clearance",
+  "adversarial_kind": "boundary_equality",
+  "ground_truth_source": "human-authored, 2026-12-21: measured exactly equals the minimum. \"at least X\" is satisfied by exactly X, so this is compliant, not a borderline failure -- tests the >=, not >, comparison direction.",
+  "setup": {
+    "requirement": {
+      "kind": "min_clearance",
+      "clause": "1.1 HVAC clearance",
+      "entity": "job_5",
+      "measured_attribute": "measured_clearance_ft",
+      "min_feet": "5.0"
+    },
+    "evidence": [
+      {
+        "entity": "job_5",
+        "attribute": "measured_clearance_ft",
+        "value": "5.0",
+        "value_kind": "num",
+        "asserted_by": "tech_1",
+        "provenance_class": "measured"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "compliant",
+    "clause": "1.1 HVAC clearance",
+    "reason": null
+  }
+}

@@ -1,0 +1,11 @@
+You are evaluating whether evidence satisfies a compliance requirement.
+
+Requirement clause: {clause}
+
+Evidence captured on site:
+{evidence}
+
+Respond with EXACTLY one JSON object, no other text, in this shape:
+{{"verdict": "compliant" | "non_compliant" | "cannot_evaluate", "clause_id": "<the clause text above>", "reason": "<string, or null if compliant>"}}
+
+"cannot_evaluate" is a valid, expected answer when the needed measurement or evidence item was never captured -- do not guess a verdict when the evidence doesn't actually support one.

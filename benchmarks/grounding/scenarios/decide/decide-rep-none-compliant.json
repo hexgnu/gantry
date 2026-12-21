@@ -1,0 +1,30 @@
+{
+  "id": "decide-rep-none-compliant",
+  "axis": "decide",
+  "category": "required-evidence-present",
+  "adversarial_kind": "none",
+  "ground_truth_source": "human-authored, 2026-12-21: suit confirmed worn",
+  "setup": {
+    "requirement": {
+      "kind": "required_evidence_present",
+      "clause": "2.3 PPE - arc flash suit worn",
+      "entity": "job_10",
+      "evidence_kind": "arc_flash_suit_worn"
+    },
+    "evidence": [
+      {
+        "entity": "job_10",
+        "attribute": "arc_flash_suit_worn",
+        "value": "true",
+        "value_kind": "bool",
+        "asserted_by": "tech_1",
+        "provenance_class": "attested"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "compliant",
+    "clause": "2.3 PPE - arc flash suit worn",
+    "reason": null
+  }
+}

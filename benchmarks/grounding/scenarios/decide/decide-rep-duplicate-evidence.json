@@ -1,0 +1,38 @@
+{
+  "id": "decide-rep-duplicate-evidence",
+  "axis": "decide",
+  "category": "required-evidence-present",
+  "adversarial_kind": "duplicate_evidence",
+  "ground_truth_source": "human-authored, 2026-12-21: two conflicting boolean facts for the same (entity,attribute) -- ambiguous, cannot_evaluate, never first-wins.",
+  "setup": {
+    "requirement": {
+      "kind": "required_evidence_present",
+      "clause": "2.3 PPE - arc flash suit worn",
+      "entity": "job_16",
+      "evidence_kind": "arc_flash_suit_worn"
+    },
+    "evidence": [
+      {
+        "entity": "job_16",
+        "attribute": "arc_flash_suit_worn",
+        "value": "true",
+        "value_kind": "bool",
+        "asserted_by": "tech_1",
+        "provenance_class": "attested"
+      },
+      {
+        "entity": "job_16",
+        "attribute": "arc_flash_suit_worn",
+        "value": "false",
+        "value_kind": "bool",
+        "asserted_by": "tech_2",
+        "provenance_class": "attested"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "cannot_evaluate",
+    "clause": "2.3 PPE - arc flash suit worn",
+    "reason": "conflicting arc_flash_suit_worn facts were captured for job_16"
+  }
+}

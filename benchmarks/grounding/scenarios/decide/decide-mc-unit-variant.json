@@ -1,0 +1,31 @@
+{
+  "id": "decide-mc-unit-variant",
+  "axis": "decide",
+  "category": "min-clearance",
+  "adversarial_kind": "unit_variant",
+  "ground_truth_source": "human-authored, 2026-12-21: technician originally wrote \"6'2\\\"\" on the field form; 6ft2in = 6 + 2/12 = 6.1667ft, normalized here. 6.1667 < 6.2 required -> non_compliant, even though a careless rounding to \"6.2\" would wrongly read as compliant. The adversarial risk this guards is scenario-authoring/unit-conversion error, not runtime parsing -- bin/decide's wire contract only ever accepts clean decimals by design.",
+  "setup": {
+    "requirement": {
+      "kind": "min_clearance",
+      "clause": "1.1 HVAC clearance",
+      "entity": "job_4",
+      "measured_attribute": "measured_clearance_ft",
+      "min_feet": "6.2"
+    },
+    "evidence": [
+      {
+        "entity": "job_4",
+        "attribute": "measured_clearance_ft",
+        "value": "6.1667",
+        "value_kind": "num",
+        "asserted_by": "tech_2",
+        "provenance_class": "measured"
+      }
+    ]
+  },
+  "ground_truth": {
+    "verdict": "non_compliant",
+    "clause": "1.1 HVAC clearance",
+    "reason": "measured clearance 6.1667ft (6'2\") is below the required 6.2ft"
+  }
+}

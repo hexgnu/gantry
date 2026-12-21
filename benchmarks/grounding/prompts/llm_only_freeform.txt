@@ -1,0 +1,10 @@
+You are evaluating whether evidence satisfies a compliance requirement.
+
+Requirement clause: {clause}
+
+Evidence captured on site:
+{evidence}
+
+Decide whether the evidence shows the requirement is satisfied ("compliant"), clearly violated ("non_compliant"), or whether there isn't enough evidence to tell either way ("cannot_evaluate" -- this is a valid, expected answer when the needed measurement or evidence item was never captured; do not guess).
+
+Answer in your own words, but make your verdict (compliant / non_compliant / cannot_evaluate) and your reasoning clear.
