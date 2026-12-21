@@ -23,7 +23,7 @@ changed.
 
 ## MCP SDK choice (re-decided for OCaml)
 
-**Decision**: A thin shim process using the official TypeScript MCP SDK (`@modelcontextprotocol/sdk`) owns the MCP protocol/transport/framing and speaks a small, stable stdin/stdout JSON contract to the real `gantry-mcp` OCaml binary, which does the actual fact-log work.
+**Decision**: A thin shim process using the official TypeScript MCP SDK (`@modelcontextprotocol/sdk`) owns the MCP protocol/transport/framing and speaks a small, stable stdin/stdout JSON contract to the real `bin/mcp` OCaml binary, which does the actual fact-log work.
 
 **Rationale**: No mature, officially-maintained OCaml MCP SDK exists as of this research pass — hand-rolling JSON-RPC-over-stdio directly in OCaml risks exactly the silent protocol-spec-drift the original Rust research already rejected hand-rolling for, and that risk doesn't go away just because the core engine's language changed. This mirrors the shape ADR-0023 already established for the reasoning backend (an OCaml process isolated behind a narrow JSON wire contract to a non-OCaml boundary) — just inverted: here a non-OCaml shim fronts the OCaml binary instead of OCaml shelling out to a non-OCaml solver. The core-engine language mandate (ADR-0002/0011) scopes the engine itself, not a protocol-framing shim with no business logic in it — consistent with how `specs/002`'s benchmark harness already uses Python for tooling outside that scope.
 
@@ -39,9 +39,9 @@ changed.
 
 ## Concurrency and ordering
 
-**Decision (re-decided for OCaml)**: `gantry-mcp` is a single OCaml process with no internal concurrency for writes — every `assert_fact`/`assert_facts` call runs to completion (append to the log file, update the in-memory tables, assign the next `transaction_id`) before the next one starts, on one domain. A total, deterministic order over transaction IDs falls out of that by construction, with no separate lock to write or reason about.
+**Decision (re-decided for OCaml)**: `bin/mcp` is a single OCaml process with no internal concurrency for writes — every `assert_fact`/`assert_facts` call runs to completion (append to the log file, update the in-memory tables, assign the next `transaction_id`) before the next one starts, on one domain. A total, deterministic order over transaction IDs falls out of that by construction, with no separate lock to write or reason about.
 
-**Rationale**: The original `redb`-based decision leaned on the storage engine's own write-transaction lock for this guarantee; since the re-decided storage engine (see Storage engine choice above) is just in-memory tables plus an append-only file, the equivalent guarantee comes from not introducing concurrent writers in the first place, which is simpler, not a regression — `gantry-mcp`'s single stdio client per local agent session (FR-011's "single-node" scope) means there's no real concurrent-writer scenario to serialize in v1.
+**Rationale**: The original `redb`-based decision leaned on the storage engine's own write-transaction lock for this guarantee; since the re-decided storage engine (see Storage engine choice above) is just in-memory tables plus an append-only file, the equivalent guarantee comes from not introducing concurrent writers in the first place, which is simpler, not a regression — `bin/mcp`'s single stdio client per local agent session (FR-011's "single-node" scope) means there's no real concurrent-writer scenario to serialize in v1.
 
 **Alternatives considered**: An explicit mutex/lock around the write path — rejected as unneeded ceremony while the process model is single-writer-by-construction; add one only if a future multi-client scenario actually introduces concurrent callers.
 
@@ -51,11 +51,11 @@ changed.
 
 **Rationale**: MCP's stdio transport has no inherent notion of caller identity to piggyback on, and the spec (FR-002, FR-008, Assumptions) explicitly scopes authentication/identity systems out of v1. An explicit parameter is the smallest thing that satisfies "every fact has a traceable source" without adding infrastructure.
 
-**Alternatives considered**: Building a lightweight API-key/session system into `gantry-mcp` itself — rejected as out of scope per the spec's explicit v1 descoping; revisit only if real integrations show the caller-supplied string is insufficient.
+**Alternatives considered**: Building a lightweight API-key/session system into `bin/mcp` itself — rejected as out of scope per the spec's explicit v1 descoping; revisit only if real integrations show the caller-supplied string is insufficient.
 
 ## Transport
 
-**Decision (re-decided for OCaml)**: the TypeScript shim (see MCP SDK choice above) speaks stdio to the actual MCP client (Claude Desktop, Claude Code, etc.); the shim speaks its own small stdin/stdout JSON contract to the `gantry-mcp` OCaml binary underneath it. Two stdio hops, not one — both local-process, no network service either way.
+**Decision (re-decided for OCaml)**: the TypeScript shim (see MCP SDK choice above) speaks stdio to the actual MCP client (Claude Desktop, Claude Code, etc.); the shim speaks its own small stdin/stdout JSON contract to the `bin/mcp` OCaml binary underneath it. Two stdio hops, not one — both local-process, no network service either way.
 
 **Rationale**: Matches the "local-first, single-node" framing (FR-011) and how MCP clients typically launch local tool servers — a developer points their agent framework at the shim process, which is the thing that looks like an MCP server from the outside; the OCaml binary never speaks MCP directly.
 

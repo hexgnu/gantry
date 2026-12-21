@@ -5,7 +5,7 @@ LLM agents select tools more reliably when each has a single clear purpose and
 a narrow, unambiguous argument set than when one tool's behavior branches on a
 "kind" parameter. Served by a TypeScript MCP shim over stdio to the agent
 (research.md's re-decided MCP SDK choice), which speaks its own stdin/stdout
-JSON contract to the real `gantry-mcp` OCaml binary underneath it — this
+JSON contract to the real `bin/mcp` OCaml binary underneath it — this
 document describes the tool surface the agent sees, which the shim is
 responsible for presenting faithfully.
 
@@ -71,7 +71,7 @@ A second error shape applies when the effective `provenance_class` is `llm_extra
 
 ## `assert_facts`
 
-Record multiple facts from one observation as a single atomic transaction — e.g. a technician's report yielding several facts at once. Maps to FR-001, FR-002, FR-003, FR-008, FR-012, FR-013; closes the gap where `data-model.md`'s own "a Transaction groups one or more facts" was previously unreachable via the tool surface (every `assert_fact` call minted its own transaction).
+Record multiple facts from one observation as a single atomic transaction — e.g. a technician's report yielding several facts at once. Maps to FR-001, FR-002, FR-003, FR-008, FR-012, FR-013, FR-014; closes the gap where `data-model.md`'s own "a Transaction groups one or more facts" was previously unreachable via the tool surface (every `assert_fact` call minted its own transaction).
 
 **Input**:
 ```json
@@ -119,11 +119,12 @@ The original design required `transaction_id` alone, which no agent can supply w
 
 ## `get_history`
 
-Full chronological history of one entity (optionally scoped to one attribute). Maps to FR-006.
+Full chronological history of one entity (optionally scoped to one attribute). Maps to FR-006, FR-009.
 
-**Input**: `{ "entity": "string, required", "attribute": "string, optional" }`
+**Input**: `{ "entity": "string, required", "attribute": "string, optional", "max_entries": "integer, optional — caps response size; if the history is longer than this, the response is truncated (newest first) and says so explicitly, rather than silently returning every historical value regardless of how large the log has grown" }`
+Added per FR-009 ("query results scale with what was asked for, not with the total size of the log") — unlike `get_current`/`get_as_of`, this tool had no size cap at all in the original design, which is exactly the unbounded-response shape FR-009 exists to prevent for an entity/attribute with a long correction history.
 
-**Output**: `{ "entity": "string", "history": [ { "attribute": "string", "value": ..., "transaction_id": int, "timestamp": ..., "caller_identity": "string", "provenance_class": "string", "asof": "...", "valid_until": "... | null" }, ... ] }`, newest first.
+**Output**: `{ "entity": "string", "history": [ { "attribute": "string", "value": ..., "transaction_id": int, "timestamp": ..., "caller_identity": "string", "provenance_class": "string", "asof": "...", "valid_until": "... | null" }, ... ], "truncated": "boolean — true if max_entries cut the response short" }`, newest first.
 
 ## `get_provenance`
 
