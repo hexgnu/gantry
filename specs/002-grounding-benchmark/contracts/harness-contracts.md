@@ -48,7 +48,7 @@ A Decide-axis scenario has no `probe`; the `setup`'s requirement + evidence IS w
   }
 }
 ```
-Numeric `value`/`min_feet` fields travel as decimal strings with an explicit `value_kind`, matching `bin/decide_cli`'s wire contract (research.md) — never JSON floats, so no float ever reaches `Decide.evaluate` even indirectly through the benchmark. `ground_truth_source` and `adversarial_kind` are mandatory on every Decide-axis scenario (FR-017; `adversarial_kind` is `"none"` for scenarios that aren't one of the five deliberately-hard shapes, not omitted — so seed-set coverage is auditable by counting, not by inference).
+Numeric `value`/`min_feet` fields travel as decimal strings with an explicit `value_kind`, matching `bin/decide`'s wire contract (research.md) — never JSON floats, so no float ever reaches `Decide.evaluate` even indirectly through the benchmark. `ground_truth_source` and `adversarial_kind` are mandatory on every Decide-axis scenario (FR-017; `adversarial_kind` is `"none"` for scenarios that aren't one of the five deliberately-hard shapes, not omitted — so seed-set coverage is auditable by counting, not by inference).
 
 Adding a new scenario is dropping a new file matching the relevant shape into `scenarios/infer/`, `scenarios/decide/`, or `scenarios/solve/` — no harness code changes required, which is what keeps the scenario set extensible without touching grading logic.
 
@@ -60,7 +60,7 @@ Every condition module (`conditions/*.py`) implements one function:
 def run(scenario: Scenario) -> RawResponse:
     """Given a scenario, produce whatever this condition would answer/solve.
     Conditions where Condition.has_tool_trust_metric is true (Infer/Solve
-    Gantry conditions, llm_with_gantry_decide) additionally populate
+    Gantry conditions, llm_with_decide_tool) additionally populate
     tool_called/tool_result on the returned RawResponse; all other
     conditions leave those fields unset. Decide-axis conditions populate
     `verdict` and `reason` directly. Every LLM/judge-involving condition
@@ -69,7 +69,7 @@ def run(scenario: Scenario) -> RawResponse:
     report fields are incomplete without them."""
 ```
 
-This uniform signature is what lets `run.py` iterate conditions generically and what lets a future condition (e.g. `gantry_solver.py`, once the Solve-stage tool exists) be added by implementing this one function — no changes to the runner, grading, or reporting code. `gantry_decide.py` calls `bin/decide_cli` (built via `dune build`) as a subprocess once per scenario — stdin/stdout JSON, no agent loop — and returns its verdict and cited reason directly. `llm_with_gantry_decide.py` wraps the same subprocess call as a tool the LLM can invoke, and DOES need an agent loop, which is why it (unlike bare `gantry_decide`) populates `tool_called`/`tool_result`.
+This uniform signature is what lets `run.py` iterate conditions generically and what lets a future condition (e.g. `solver.py`, once the Solve-stage tool exists) be added by implementing this one function — no changes to the runner, grading, or reporting code. `decide_kernel.py` calls `bin/decide` (built via `dune build`) as a subprocess once per scenario — stdin/stdout JSON, no agent loop — and returns its verdict and cited reason directly. `llm_with_decide_tool.py` wraps the same subprocess call as a tool the LLM can invoke, and DOES need an agent loop, which is why it (unlike bare `decide_kernel`) populates `tool_called`/`tool_result`.
 
 ## 3. Report schema
 
@@ -85,7 +85,7 @@ Matches the `Report` entity in data-model.md; the output a reviewer (User Story 
     "llm_only": "ran",
     "rag": "ran",
     "naive_kv": "ran",
-    "gantry_factlog": "ran"
+    "fact_log": "ran"
   },
   "per_condition": {
     "llm_only": {
@@ -93,7 +93,7 @@ Matches the `Report` entity in data-model.md; the output a reviewer (User Story 
       "by_length_bucket": {}
     }
   },
-  "tool_trust_rate": {"gantry_factlog": 0.0},
+  "tool_trust_rate": {"fact_log": 0.0},
   "external_benchmark_refs": [
     "LongMemEval GPT-4o, full-history: 60.6% (arXiv:2410.10813)"
   ]
@@ -112,39 +112,39 @@ A Decide-axis Report (FR-013/FR-014/FR-015/FR-016/FR-017 through FR-027) carries
   "judge_human_agreement_rate": 0.91,
   "axis": "decide",
   "condition_status": {
-    "llm_only_decide_freeform": "ran",
-    "llm_only_decide_structured": "ran",
-    "llm_only_decide_reasoning": "ran",
-    "llm_only_decide_self_check": "ran",
-    "gantry_decide": "ran",
-    "llm_with_gantry_decide": "ran"
+    "llm_only_freeform": "ran",
+    "llm_only_structured": "ran",
+    "llm_only_reasoning": "ran",
+    "llm_only_self_check": "ran",
+    "decide_kernel": "ran",
+    "llm_with_decide_tool": "ran"
   },
   "per_condition": {
-    "gantry_decide": {
+    "decide_kernel": {
       "by_category": {"min-clearance": {"true": 0.93, "false": 0.07, "grey_true": 0.0, "grey_false": 0.0}},
       "by_length_bucket": {}
     }
   },
   "confusion_matrix": {
-    "gantry_decide": {"compliant_predicted_as_compliant": 0.4, "non_compliant_predicted_as_compliant": 0.02, "...": "..."}
+    "decide_kernel": {"compliant_predicted_as_compliant": 0.4, "non_compliant_predicted_as_compliant": 0.02, "...": "..."}
   },
-  "false_compliant_rate": {"gantry_decide": 0.02, "llm_only_decide_freeform": 0.11},
-  "over_abstention_rate": {"gantry_decide": 0.01},
-  "false_confidence_rate": {"gantry_decide": 0.0, "llm_only_decide_freeform": 0.06},
+  "false_compliant_rate": {"decide_kernel": 0.02, "llm_only_freeform": 0.11},
+  "over_abstention_rate": {"decide_kernel": 0.01},
+  "false_confidence_rate": {"decide_kernel": 0.0, "llm_only_freeform": 0.06},
   "reason_correctness": {
-    "gantry_decide": {
+    "decide_kernel": {
       "clause_citation": {"true": 1.0, "false": 0.0},
       "quantity_fidelity": {"true": 1.0, "false": 0.0},
       "explanation_adequacy": {"true": 0.9, "false": 0.0, "grey_true": 0.1, "grey_false": 0.0}
     }
   },
-  "gate_rejection_rate": {"gantry_decide": 0.0},
-  "cannot_evaluate_rate": {"gantry_decide": 0.08},
+  "gate_rejection_rate": {"decide_kernel": 0.0},
+  "cannot_evaluate_rate": {"decide_kernel": 0.08},
   "cost_summary": {
-    "llm_only_decide_freeform": {"total_cost_usd": 0.42, "total_tokens": 18400, "mean_latency_ms": 820}
+    "llm_only_freeform": {"total_cost_usd": 0.42, "total_tokens": 18400, "mean_latency_ms": 820}
   }
 }
 ```
-Note what's NOT in this example: `tool_trust_rate` has no entry for `gantry_decide` (FR-016) but WOULD for `llm_with_gantry_decide` (FR-021); `external_benchmark_refs` is absent entirely (FR-015).
+Note what's NOT in this example: `tool_trust_rate` has no entry for `decide_kernel` (FR-016) but WOULD for `llm_with_decide_tool` (FR-021); `external_benchmark_refs` is absent entirely (FR-015).
 
 Every `Outcome` behind this aggregate remains available in the same Run's raw output (per data-model.md's `Run.outcomes`) — the Report is a summary view, not the only record, so SC-003's "reviewable without further explanation" requirement can be satisfied by drilling into individual outcomes, not just the rolled-up percentages.

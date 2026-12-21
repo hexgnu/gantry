@@ -15,9 +15,14 @@ let run_clingo ~program_file ~timeout_s : status =
   (* No shell: program_file reaches argv directly, never a string a shell
      re-interprets. stdout and stderr are both pointed at the same pipe
      to preserve the old `2>&1` behavior (Backend_error messages still
-     see clingo's own error text). *)
+     see clingo's own error text). Both pipe ends are cloexec: dup2
+     (inside create_process) gives the child fresh fd 1/2 copies that
+     are never cloexec regardless of the source's flag, so marking the
+     source fds cloexec just ensures neither original fd number leaks
+     into the child past the exec, with no separate clear-on-dup step
+     needed. *)
   let argv = [| "timeout"; Printf.sprintf "%ds" timeout_s; "clingo"; program_file; "--outf=2" |] in
-  let read_fd, write_fd = Unix.pipe ~cloexec:false () in
+  let read_fd, write_fd = Unix.pipe ~cloexec:true () in
   let pid = Unix.create_process "timeout" argv Unix.stdin write_fd write_fd in
   Unix.close write_fd;
   let ic = Unix.in_channel_of_descr read_fd in

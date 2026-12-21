@@ -16,7 +16,6 @@ type provenance = {
   asserted_by : string;
   asserted_at : float;
   provenance_class : provenance_class;
-  supersedes : string option;
 }
 
 type validity = {
@@ -72,9 +71,14 @@ let string_of_value = function
   | Bool b -> string_of_bool b
 
 (* The GADT: note there is no constructor here that lets you build a
-   [grounded term] directly. The only way to get one is [ground] below. *)
+   [grounded term] directly. The only way to get one is [ground] below.
+   [Raw.value] is [value option], not [value] -- a decoder that couldn't
+   parse/wasn't given a value has no honest [value] to supply, and
+   [None] lets [ground] reject that uniformly for every kind (Str/Num/
+   Bool) instead of only catching it for [Str ""] as a prior revision
+   did, leaving Num/Bool with no "absent" representation at all. *)
 type _ term =
-  | Raw : { entity : string; attribute : string; value : value } -> ungrounded term
+  | Raw : { entity : string; attribute : string; value : value option } -> ungrounded term
   | Fact : {
       entity : string;
       attribute : string;
@@ -84,7 +88,7 @@ type _ term =
     }
       -> grounded term
 
-let raw ~(entity : string) ~(attribute : string) ~(value : value) : ungrounded term =
+let raw ~(entity : string) ~(attribute : string) ~(value : value option) : ungrounded term =
   Raw { entity; attribute; value }
 
 type grounding_failure =
@@ -102,8 +106,9 @@ let ground (Raw { entity; attribute; value } : ungrounded term) (provenance : pr
   else if attribute = "" then Error (Missing_field "attribute")
   else
     match value with
-    | Str "" -> Error (Missing_field "value")
-    | Str _ | Num _ | Bool _ -> Ok (Fact { entity; attribute; value; provenance; validity })
+    | None | Some (Str "") -> Error (Missing_field "value")
+    | Some ((Str _ | Num _ | Bool _) as value) ->
+        Ok (Fact { entity; attribute; value; provenance; validity })
 
 (* is_current : Term[Grounded] -> Timestamp -> Result<ProofOfCurrency, Stale>
    (ADR-0018, corrected to match ADR-0019's signature tonight) *)
@@ -132,4 +137,3 @@ let describe_grounded (term : grounded term) : string =
 let fact_entity (Fact { entity; _ } : grounded term) = entity
 let fact_attribute (Fact { attribute; _ } : grounded term) = attribute
 let fact_value (Fact { value; _ } : grounded term) = value
-let fact_provenance (Fact { provenance; _ } : grounded term) = provenance

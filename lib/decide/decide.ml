@@ -12,102 +12,108 @@
    not a convention this module has to uphold by discipline. The
    requirement match is exhaustive (-warn-error +8, same discipline as
    rule_check.ml): adding a new requirement kind without updating
-   evaluate fails to compile. *)
+   evaluate fails to compile. [requirement_kind] (below) is the
+   exhaustive-checked source of truth for the kind-string every caller
+   (e.g. bin/decide's JSON decoder) should use rather than re-typing the
+   literal -- it only protects the encode direction, since a JSON
+   decoder's string -> variant dispatch has no way to be compiler-
+   checked for exhaustiveness without codegen; that's a real, named
+   limit, not assumed solved. *)
 
 type requirement =
-  | Min_clearance of { clause : string; min_feet : Core.decimal }
-  | Required_evidence_present of { clause : string; evidence_kind : string }
+  | Min_clearance of { clause : string; entity : string; measured_attribute : string; min_feet : Core.decimal }
+  | Required_evidence_present of { clause : string; entity : string; evidence_kind : string }
 
-type verdict =
-  | Compliant of { clause : string; rule_set_version : string; evaluated_at : float }
-  | Non_compliant of {
-      clause : string;
-      reason : string;
-      rule_set_version : string;
-      evaluated_at : float;
-    }
-  | Cannot_evaluate of {
-      clause : string;
-      reason : string;
-      rule_set_version : string;
-      evaluated_at : float;
-    }
-      (* Required grounded fact is simply absent (or present but not the
-         shape this check needs) -- not a violation, a gap in what's
-         known. Distinct from Non_compliant: an unproven requirement
-         isn't the same claim as a proven violation. *)
+let requirement_kind = function
+  | Min_clearance _ -> "min_clearance"
+  | Required_evidence_present _ -> "required_evidence_present"
+
+(* One outcome per requirement, wrapped in one envelope -- not three
+   verdict constructors each repeating clause/rule_set_version/
+   evaluated_at verbatim. *)
+type outcome =
+  | Compliant
+  | Non_compliant of { reason : string }
+  | Cannot_evaluate of { reason : string }
+      (* Required grounded fact is simply absent, conflicting, or the
+         wrong shape -- not a violation, a gap in what's known. Distinct
+         from Non_compliant: an unproven requirement isn't the same
+         claim as a proven violation. *)
+
+type verdict = {
+  clause : string;
+  rule_set_version : string;
+  evaluated_at : float;
+  outcome : outcome;
+}
 
 type evidence = (Core.grounded Core.term * Core.proof_of_currency) list
 
-let find_value (facts : evidence) (attribute : string) : Core.value option =
-  List.find_map
-    (fun (fact, (_ : Core.proof_of_currency)) ->
-      if Core.fact_attribute fact = attribute then Some (Core.fact_value fact) else None)
-    facts
+type lookup_failure =
+  | Absent
+  | Conflicting of Core.value list
+
+(* Entity- AND attribute-scoped: a prior revision matched on attribute
+   alone, so evidence asserted about an unrelated entity silently
+   satisfied a requirement it had nothing to do with. Two or more
+   distinct values for the same (entity, attribute) is ambiguous input,
+   not "first one wins" -- the fact log's own supersession semantics
+   (spec 001) are what should have already resolved this to one current
+   value before it ever reaches Decide; if it hasn't, Decide refuses to
+   guess which one is current rather than picking arbitrarily. *)
+let find_value (facts : evidence) ~(entity : string) ~(attribute : string) :
+    (Core.value, lookup_failure) result =
+  let matches =
+    List.filter_map
+      (fun (fact, (_ : Core.proof_of_currency)) ->
+        if Core.fact_entity fact = entity && Core.fact_attribute fact = attribute then
+          Some (Core.fact_value fact)
+        else None)
+      facts
+  in
+  match matches with [] -> Error Absent | [ v ] -> Ok v | vs -> Error (Conflicting vs)
 
 let evaluate ~(rule_set_version : string) ~(evaluated_at : float) (req : requirement)
     (facts : evidence) : verdict =
+  let envelope ~clause outcome = { clause; rule_set_version; evaluated_at; outcome } in
+  let cannot_evaluate ~clause reason = envelope ~clause (Cannot_evaluate { reason }) in
+  let absent_or_conflicting ~clause ~kind ~entity = function
+    | Absent -> cannot_evaluate ~clause (Printf.sprintf "no %s fact was captured for %s" kind entity)
+    | Conflicting _ ->
+        cannot_evaluate ~clause (Printf.sprintf "conflicting %s facts were captured for %s" kind entity)
+  in
   match req with
-  | Min_clearance { clause; min_feet } -> (
-      match find_value facts "measured_clearance_ft" with
-      | None ->
-          Cannot_evaluate
-            { clause; reason = "no clearance measurement was captured"; rule_set_version; evaluated_at }
-      | Some (Core.Num measured) ->
-          if Core.decimal_compare measured min_feet >= 0 then
-            Compliant { clause; rule_set_version; evaluated_at }
+  | Min_clearance { clause; entity; measured_attribute; min_feet } -> (
+      match find_value facts ~entity ~attribute:measured_attribute with
+      | Error failure -> absent_or_conflicting ~clause ~kind:measured_attribute ~entity failure
+      | Ok (Core.Num measured) ->
+          if Core.decimal_compare measured min_feet >= 0 then envelope ~clause Compliant
           else
-            Non_compliant
-              {
-                clause;
-                reason =
-                  Printf.sprintf "measured clearance %sft is below the required %sft"
-                    (Core.string_of_decimal measured) (Core.string_of_decimal min_feet);
-                rule_set_version;
-                evaluated_at;
-              }
-      | Some other ->
-          Cannot_evaluate
-            {
-              clause;
-              reason = Printf.sprintf "captured value %S is not a number" (Core.string_of_value other);
-              rule_set_version;
-              evaluated_at;
-            })
-  | Required_evidence_present { clause; evidence_kind } -> (
-      match find_value facts evidence_kind with
-      | Some (Core.Bool true) -> Compliant { clause; rule_set_version; evaluated_at }
-      | Some (Core.Bool false) ->
-          Non_compliant
-            {
-              clause;
-              reason = Printf.sprintf "%s was captured as false" evidence_kind;
-              rule_set_version;
-              evaluated_at;
-            }
-      | None ->
-          Cannot_evaluate
-            {
-              clause;
-              reason = Printf.sprintf "no %s fact present" evidence_kind;
-              rule_set_version;
-              evaluated_at;
-            }
-      | Some other ->
-          Cannot_evaluate
-            {
-              clause;
-              reason =
-                Printf.sprintf "%s has unrecognized value %S, expected a boolean" evidence_kind
-                  (Core.string_of_value other);
-              rule_set_version;
-              evaluated_at;
-            })
+            envelope ~clause
+              (Non_compliant
+                 {
+                   reason =
+                     Printf.sprintf "measured clearance %sft is below the required %sft"
+                       (Core.string_of_decimal measured) (Core.string_of_decimal min_feet);
+                 })
+      | Ok other ->
+          cannot_evaluate ~clause (Printf.sprintf "captured value %S is not a number" (Core.string_of_value other)))
+  | Required_evidence_present { clause; entity; evidence_kind } -> (
+      match find_value facts ~entity ~attribute:evidence_kind with
+      | Error failure -> absent_or_conflicting ~clause ~kind:evidence_kind ~entity failure
+      | Ok (Core.Bool true) -> envelope ~clause Compliant
+      | Ok (Core.Bool false) ->
+          envelope ~clause
+            (Non_compliant { reason = Printf.sprintf "%s was captured as false for %s" evidence_kind entity })
+      | Ok other ->
+          cannot_evaluate ~clause
+            (Printf.sprintf "%s has unrecognized value %S for %s, expected a boolean" evidence_kind
+               (Core.string_of_value other) entity))
 
-let describe = function
-  | Compliant { clause; rule_set_version; _ } ->
-      Printf.sprintf "COMPLIANT (%s, rule-set %s)" clause rule_set_version
-  | Non_compliant { clause; reason; rule_set_version; _ } ->
-      Printf.sprintf "NON-COMPLIANT (%s, rule-set %s): %s" clause rule_set_version reason
-  | Cannot_evaluate { clause; reason; rule_set_version; _ } ->
-      Printf.sprintf "CANNOT EVALUATE (%s, rule-set %s): %s" clause rule_set_version reason
+let describe (v : verdict) : string =
+  match v.outcome with
+  | Compliant -> Printf.sprintf "COMPLIANT (%s, rule-set %s)" v.clause v.rule_set_version
+  | Non_compliant { reason } ->
+      Printf.sprintf "NON-COMPLIANT (%s, rule-set %s): %s" v.clause v.rule_set_version reason
+  | Cannot_evaluate { reason } ->
+      Printf.sprintf "CANNOT EVALUATE (%s, rule-set %s): %s" v.clause v.rule_set_version reason

@@ -20,7 +20,6 @@ type provenance = {
   asserted_by : string;
   asserted_at : float;
   provenance_class : provenance_class;
-  supersedes : string option;
 }
 
 type validity = {
@@ -45,7 +44,10 @@ val string_of_value : value -> string
 
 type _ term
 
-val raw : entity:string -> attribute:string -> value:value -> ungrounded term
+(* [value] is optional: [None] means the caller/decoder had no honest
+   value to supply, and [ground] rejects it uniformly for every kind,
+   not just an empty string. *)
+val raw : entity:string -> attribute:string -> value:value option -> ungrounded term
 
 type grounding_failure = Missing_field of string
 type stale = Stale_since of float
@@ -61,4 +63,3 @@ val describe_grounded : grounded term -> string
 val fact_entity : grounded term -> string
 val fact_attribute : grounded term -> string
 val fact_value : grounded term -> value
-val fact_provenance : grounded term -> provenance

@@ -5,16 +5,10 @@
    explained. *)
 
 let ground_fact entity attribute value =
-  let raw = Core.raw ~entity ~attribute ~value in
+  let raw = Core.raw ~entity ~attribute ~value:(Some value) in
   let now = Unix.gettimeofday () in
   let provenance =
-    Core.
-      {
-        asserted_by = "technician_42";
-        asserted_at = now;
-        provenance_class = Measured;
-        supersedes = None;
-      }
+    Core.{ asserted_by = "technician_42"; asserted_at = now; provenance_class = Measured }
   in
   let validity = Core.{ asof = now; valid_until = None } in
   match Core.ground raw provenance validity with
@@ -44,18 +38,37 @@ let run_case label requirement facts_raw =
 
 let decimal_exn s = Option.get (Core.decimal_of_string s)
 
+let min_clearance entity =
+  Decide.Min_clearance
+    {
+      clause = "1.1 HVAC clearance";
+      entity;
+      measured_attribute = "measured_clearance_ft";
+      min_feet = decimal_exn "5.0";
+    }
+
 let () =
-  let clearance_req =
-    Decide.Min_clearance { clause = "1.1 HVAC clearance"; min_feet = decimal_exn "5.0" }
-  in
-  run_case "compliant: measured clearance meets the minimum" clearance_req
+  run_case "compliant: measured clearance meets the minimum" (min_clearance "job_1")
     [ ("job_1", "measured_clearance_ft", Core.Num (decimal_exn "6.0")) ];
 
-  run_case "non-compliant: measured clearance is short" clearance_req
+  run_case "non-compliant: measured clearance is short" (min_clearance "job_2")
     [ ("job_2", "measured_clearance_ft", Core.Num (decimal_exn "3.5")) ];
 
-  run_case "cannot evaluate: no clearance measurement captured at all" clearance_req
+  run_case "cannot evaluate: no clearance measurement captured at all" (min_clearance "job_3")
     [ ("job_3", "status", Core.Str "in_progress") ];
 
-  run_case "grounding failure: malformed fact never reaches Decide at all" clearance_req
-    [ ("job_4", "", Core.Num (decimal_exn "6.0")) ]
+  run_case "grounding failure: malformed fact never reaches Decide at all" (min_clearance "job_4")
+    [ ("job_4", "", Core.Num (decimal_exn "6.0")) ];
+
+  (* Regression demo: evidence for a different entity must never satisfy
+     this requirement, even if the attribute name matches. *)
+  run_case "cannot evaluate: matching attribute, wrong entity" (min_clearance "job_5")
+    [ ("job_6", "measured_clearance_ft", Core.Num (decimal_exn "9.0")) ];
+
+  (* Regression demo: two conflicting measurements for the same entity
+     must not silently resolve to "whichever came first." *)
+  run_case "cannot evaluate: conflicting measurements for the same entity" (min_clearance "job_7")
+    [
+      ("job_7", "measured_clearance_ft", Core.Num (decimal_exn "9.0"));
+      ("job_7", "measured_clearance_ft", Core.Num (decimal_exn "3.5"));
+    ]

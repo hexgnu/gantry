@@ -26,14 +26,13 @@ let () =
           "-> routed to human review per ADR-0014: a plausible-sounding attribute name is \
            still rejected if it's not one the schema actually declares\n")
       else
-        let raw_term = Core.raw ~entity ~attribute ~value:(Core.Str value) in
+        let raw_term = Core.raw ~entity ~attribute ~value:(Some (Core.Str value)) in
         let provenance =
           Core.
             {
               asserted_by = "llm_decoder:deepseek-r1:7b";
               asserted_at = Unix.gettimeofday ();
               provenance_class = Llm_extracted;
-              supersedes = None;
             }
         in
         let validity = Core.{ asof = Unix.gettimeofday (); valid_until = None } in

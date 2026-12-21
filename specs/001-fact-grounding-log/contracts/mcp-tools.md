@@ -32,7 +32,7 @@ transaction. Maps to FR-001, FR-002, FR-003, FR-008, FR-012, FR-013.
   "asof": "ISO-8601 datetime, optional — when the fact was true in the world; defaults to assertion time if omitted (ADR-0012)",
   "valid_until": "ISO-8601 datetime, optional — added per ADR-0012",
   "idempotency_key": "string, optional — a retried call with the same key returns the original transaction_id instead of creating a new transaction; absent means every call creates a new transaction, including an exact repeat (spec.md's edge case: re-confirming an unchanged value is itself audit-worthy)",
-  "source_span": "{ quote: string, source_text: string }, required if the effective provenance_class (after FR-013's downgrade) resolves to llm_extracted, forbidden/ignored otherwise — FR-014. quote MUST be a literal substring of source_text."
+  "source_span": "{ quote: string, source_text: string }, required if the effective provenance_class (after FR-013's downgrade) resolves to llm_extracted, ignored otherwise (sending it on a non-llm_extracted fact is harmless, not an error) — FR-014. quote MUST be a literal substring of source_text, AND value (rendered as a string) MUST appear within quote for number/boolean/enum-kinded attributes — a quote that doesn't mention the asserted value at all does not satisfy this field."
 }
 ```
 
@@ -60,11 +60,14 @@ This is the only repair signal a model gets for this failure, so the error body 
 A second error shape applies when the effective `provenance_class` is `llm_extracted` (FR-014):
 ```json
 {
-  "error": "missing_source_span | quote_not_in_source",
+  "error": "missing_source_span | quote_not_in_source | value_not_supported_by_quote",
   "attribute": "the rejected attribute name",
+  "declared_provenance_class": "enum — what the caller sent",
+  "effective_provenance_class": "enum — what it was downgraded to by FR-013's ceiling rule, which is what actually triggered this requirement",
   "retry_instruction": "e.g. \"resubmit with source_span.quote set to the exact substring of source_span.source_text that supports this value\""
 }
 ```
+`declared_provenance_class`/`effective_provenance_class` matter specifically because this error can fire on a fact the caller declared as `measured` in good faith — FR-013's downgrade happened silently from the caller's point of view, so without both fields here the caller has no way to understand why a `measured` fact needed a `source_span` at all ("the error body IS the fix" applies here exactly as much as it does to the unknown-attribute error above).
 
 ## `assert_facts`
 
@@ -75,6 +78,7 @@ Record multiple facts from one observation as a single atomic transaction — e.
 {
   "caller_identity": "string, required — shared across every fact in this call",
   "idempotency_key": "string, optional — shared across the whole batch",
+  "source_text": "string, optional — the single unstructured observation (e.g. a technician's natural-language report) this whole batch was extracted from, shared by every fact in facts[] rather than repeated per fact. Required if any fact's effective provenance_class resolves to llm_extracted (FR-014) — see facts[].quote below.",
   "facts": [
     {
       "entity": "string, required",
@@ -82,7 +86,8 @@ Record multiple facts from one observation as a single atomic transaction — e.
       "value": "string | number | boolean, required",
       "provenance_class": "enum, required",
       "asof": "ISO-8601 datetime, optional",
-      "valid_until": "ISO-8601 datetime, optional"
+      "valid_until": "ISO-8601 datetime, optional",
+      "quote": "string, required if this fact's effective provenance_class resolves to llm_extracted, ignored otherwise — the substring of the batch's shared source_text that supports this fact's value (FR-014). A prior revision of this contract had no field here at all: assert_facts was the tool explicitly recommended for extraction batches, and the extraction provenance requirement (FR-014) had nowhere to attach, so an llm_extracted batch call could never satisfy its own source-span requirement. One shared source_text plus a per-fact quote (rather than repeating the whole report per fact) also avoids multiplying a long report's token cost by the fact count for no information gain."
     }
   ]
 }
@@ -90,7 +95,7 @@ Record multiple facts from one observation as a single atomic transaction — e.
 
 **Output**: `{ "transaction_id": "integer — one transaction_id for the whole batch", "timestamp": "...", "facts": [ { "entity": ..., "attribute": ..., "effective_provenance_class": ... } ] }`
 
-**Errors**: atomic — if any fact in the batch fails `assert_fact`'s validation (unknown attribute, value/kind mismatch, missing identity), the WHOLE batch is rejected and zero facts are recorded, with a `rejected_facts` array (same per-fact error shape as `assert_fact`) identifying every failing entry so the caller can fix all of them before retrying, not just the first.
+**Errors**: atomic — if any fact in the batch fails `assert_fact`'s validation (unknown attribute, value/kind mismatch, missing identity, missing/unsupported `quote` for an `llm_extracted` fact when `source_text` is present, or `source_text` itself missing while any fact resolves to `llm_extracted`), the WHOLE batch is rejected and zero facts are recorded, with a `rejected_facts` array (same per-fact error shape as `assert_fact`, including `declared_provenance_class`/`effective_provenance_class` where relevant) identifying every failing entry so the caller can fix all of them before retrying, not just the first.
 
 ## `get_current`
 
@@ -156,4 +161,5 @@ Discover the legal attribute vocabulary before asserting, rather than finding ou
 
 **Input**: `{ "attribute": "string, optional — describe just this one; omitted returns the full schema" }`
 
-**Output**: `{ "attributes": [ { "attribute": "string", "value_kind": "string | number | boolean | enum", "allowed_values": ["..."] | null, "unit": "string | null", "schema_version": "string" } ] }`
+**Output**: `{ "attributes": [ { "attribute": "string", "value_kind": "string | number | boolean | enum", "allowed_values": ["..."] | null, "unit": "string | null", "max_provenance_class": "enum | null — this attribute's own ceiling (data-model.md's Attribute Schema), null if unset", "schema_version": "string" } ], "caller_channel_max_provenance_class": "enum — the calling identity's own registered ceiling (data-model.md's Caller Channel)" }`
+Without both ceilings exposed here, an agent has no way to predict FR-014's conditional `source_span` requirement before attempting the call — it's conditioned on the *effective* class (`min(declared, channel ceiling, attribute ceiling)`), and the agent can only see its own declared class. `caller_channel_max_provenance_class` is the calling identity's own ceiling, equivalent to a lightweight `whoami` folded into this tool rather than a separate one.

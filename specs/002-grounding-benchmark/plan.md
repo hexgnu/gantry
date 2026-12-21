@@ -67,14 +67,19 @@ benchmarks/
     │   ├── decide/                  # telecom-domain requirement+evidence scenarios, FR-015
     │   └── solve/                   # specified now, empty/unrunnable until Solve-stage tool exists
     ├── conditions/
-    │   ├── llm_only.py              # Infer axis
-    │   ├── rag.py                   # minimal semantic index, per research.md
+    │   ├── llm_only.py                 # Infer axis
+    │   ├── llm_only_full_history.py    # Infer axis — FR-025
+    │   ├── rag.py                      # minimal semantic index, per research.md
     │   ├── naive_kv.py
-    │   ├── gantry_factlog.py        # drives the real gantry-mcp binary over MCP
-    │   ├── llm_only_decide.py       # Decide axis — same clause+evidence, freeform LLM judgment
-    │   ├── gantry_decide.py         # Decide axis — calls the real lib/decide kernel directly, no agent loop
-    │   ├── llm_writes_solver.py     # Solve axis — future
-    │   └── gantry_solver.py         # Solve axis — future, calls future Solve-stage tool
+    │   ├── fact_log.py                 # drives the real gantry-mcp binary over MCP
+    │   ├── llm_only_freeform.py        # Decide axis — FR-018 ladder, rung 1
+    │   ├── llm_only_structured.py      # Decide axis — FR-018 ladder, rung 2
+    │   ├── llm_only_reasoning.py       # Decide axis — FR-018 ladder, rung 3
+    │   ├── llm_only_self_check.py      # Decide axis — FR-018 ladder, rung 4
+    │   ├── decide_kernel.py            # Decide axis — calls bin/decide directly, no agent loop
+    │   ├── llm_with_decide_tool.py     # Decide axis — FR-021, has decide_kernel as a tool
+    │   ├── llm_writes_solver.py        # Solve axis — future
+    │   └── solver.py                   # Solve axis — future, calls future Solve-stage tool
     ├── grading/
     │   ├── mechanical.py            # True/False: deterministic diff vs. ground truth, no LLM call
     │   └── judged.py                # Grey-true/Grey-false: DeepEval-backed
@@ -85,10 +90,10 @@ benchmarks/
         └── test_blocked_axis.py     # FR-012 — Solve axis reports "blocked," doesn't fake a result
 
 lib/ bin/                            # existing OCaml dune workspace — untouched by this feature,
-                                      # except as the thing gantry_decide.py/gantry_factlog.py call into
+                                      # except as the thing decide_kernel.py/fact_log.py call into
 ```
 
-**Structure Decision**: A separate top-level Python project rather than a new dune library, because the language itself differs (DeepEval and the eval-library ecosystem are Python-native — see research.md) and because this is internal tooling, not a shipped artifact, which is why it sits outside `lib/` rather than bending the OCaml workspace to host it. The Gantry condition modules (`gantry_factlog.py`, `gantry_decide.py`) depend on `001-fact-grounding-log`'s `gantry-mcp` binary and `lib/decide` respectively — the former not yet existing, the latter already real; everything else in this feature can be built in parallel with either dependency.
+**Structure Decision**: A separate top-level Python project rather than a new dune library, because the language itself differs (DeepEval and the eval-library ecosystem are Python-native — see research.md) and because this is internal tooling, not a shipped artifact, which is why it sits outside `lib/` rather than bending the OCaml workspace to host it. The Gantry condition modules (`fact_log.py`, `decide_kernel.py`) depend on `001-fact-grounding-log`'s `gantry-mcp` binary and `lib/decide` respectively — the former not yet existing, the latter already real; everything else in this feature can be built in parallel with either dependency.
 
 ## Complexity Tracking
 
