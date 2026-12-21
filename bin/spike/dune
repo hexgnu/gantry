@@ -1,16 +1,24 @@
 (executable
  (name main)
- (libraries core unix))
+ (libraries core unix)
+ (flags
+  (:standard -warn-error +8)))
 
 (executable
  (name reasoning_demo)
- (libraries reasoning_backend))
+ (libraries reasoning_backend)
+ (flags
+  (:standard -warn-error +8)))
 
 (executable
  (name llm_ground)
- (libraries core unix yojson))
+ (libraries core unix yojson)
+ (flags
+  (:standard -warn-error +8)))
 
 (executable
  (name decide_demo)
- (libraries core decide unix))
+ (libraries core decide unix)
+ (flags
+  (:standard -warn-error +8)))
 

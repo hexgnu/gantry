@@ -26,7 +26,7 @@ let () =
           "-> routed to human review per ADR-0014: a plausible-sounding attribute name is \
            still rejected if it's not one the schema actually declares\n")
       else
-        let raw_term = Core.Raw { entity; attribute; value } in
+        let raw_term = Core.raw ~entity ~attribute ~value:(Core.Str value) in
         let provenance =
           Core.
             {

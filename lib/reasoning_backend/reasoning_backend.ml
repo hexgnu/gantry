@@ -12,15 +12,23 @@ type status =
   | Malformed_response of string
 
 let run_clingo ~program_file ~timeout_s : status =
-  let cmd = Printf.sprintf "timeout %ds clingo %s --outf=2 2>&1" timeout_s program_file in
-  let ic = Unix.open_process_in cmd in
+  (* No shell: program_file reaches argv directly, never a string a shell
+     re-interprets. stdout and stderr are both pointed at the same pipe
+     to preserve the old `2>&1` behavior (Backend_error messages still
+     see clingo's own error text). *)
+  let argv = [| "timeout"; Printf.sprintf "%ds" timeout_s; "clingo"; program_file; "--outf=2" |] in
+  let read_fd, write_fd = Unix.pipe ~cloexec:false () in
+  let pid = Unix.create_process "timeout" argv Unix.stdin write_fd write_fd in
+  Unix.close write_fd;
+  let ic = Unix.in_channel_of_descr read_fd in
   let buf = Buffer.create 4096 in
   (try
      while true do
        Buffer.add_channel buf ic 4096
      done
    with End_of_file -> ());
-  let status = Unix.close_process_in ic in
+  close_in ic;
+  let _, status = Unix.waitpid [] pid in
   let output = Buffer.contents buf in
   match status with
   | Unix.WEXITED 124 -> Timeout (* `timeout`'s own exit code for "killed" *)

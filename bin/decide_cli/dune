@@ -1,0 +1,5 @@
+(executable
+ (name main)
+ (libraries core decide unix yojson)
+ (flags
+  (:standard -warn-error +8)))

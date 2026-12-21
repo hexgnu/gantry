@@ -1,3 +1,5 @@
 (executable
  (name main)
- (libraries infer reasoning_backend decide))
+ (libraries infer reasoning_backend decide)
+ (flags
+  (:standard -warn-error +8)))
