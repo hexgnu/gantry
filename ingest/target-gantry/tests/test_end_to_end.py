@@ -2,6 +2,8 @@
 stdin, facts verified back over the same wire. No mocks on the gantry side."""
 
 import json
+import subprocess
+import sys
 
 from conftest import CALLER_IDENTITY, Workspace, run_target
 
@@ -94,7 +96,7 @@ def test_happy_path_facts_land_with_identity_class_and_asof(workspace: Workspace
     assert len(workspace.log_lines()) == 2
     assert result.stdout == json.dumps(STATE_MSG) + "\n"
     # ACTIVATE_VERSION is noted, not fatal; entity_key is not a key property, so warned
-    assert "ACTIVATE_VERSION" in result.stderr
+    assert "ACTIVATE_VERSION for stream 'job' acknowledged and ignored" in result.stderr
     assert "entity_key" in result.stderr
 
 
@@ -211,6 +213,85 @@ def test_tap_iso_datetime_lands_as_epoch_asof(workspace: Workspace):
     assert result.returncode == 0, result.stderr
     attributes = read_back(workspace, "job:J-1")["attributes"]
     assert float(attributes["F_NOTE"]["asof"]) == MODIFIED_EPOCH
+
+
+def test_colon_in_key_value_is_rejected_naming_offender_and_scheme(workspace: Workspace):
+    # ':' is the entity-id delimiter (stream.lower() + ':' + key value);
+    # a key value carrying it could collide with another stream's entities.
+    config = workspace.make_config(STREAMS)
+    record = {
+        "type": "RECORD",
+        "stream": "job",
+        "record": {"TRACKOR_ID": 1, "TRACKOR_KEY": "J:1", "F_NOTE": "colliding key"},
+    }
+    result = run_target(config, lines(SCHEMA_MSG, record, STATE_MSG))
+
+    assert result.returncode != 0
+    assert "'J:1'" in result.stderr
+    assert "<stream lowercased>:<key value>" in result.stderr
+    assert result.stdout == ""
+    assert workspace.log_lines() == []
+
+
+def test_colon_in_stream_name_is_rejected_at_schema_time(workspace: Workspace):
+    config = workspace.make_config({"job:1": {"entity_key": "TRACKOR_KEY", "properties": ["F_NOTE"]}})
+    schema = {**SCHEMA_MSG, "stream": "job:1"}
+    result = run_target(config, lines(schema, STATE_MSG))
+
+    assert result.returncode != 0
+    assert "'job:1'" in result.stderr
+    assert "<stream lowercased>:<key value>" in result.stderr
+    assert workspace.log_lines() == []
+
+
+def test_int_key_and_its_str_form_are_the_same_entity(workspace: Workspace):
+    # Key values are stringified via str(): int 7 and "7" are the same entity.
+    # The flip side (7 vs "07" being different entities) is the documented
+    # upstream-contract expectation that the key's string form stays stable.
+    config = workspace.make_config({"job": {"entity_key": "TRACKOR_ID", "properties": ["F_NOTE"]}})
+    as_int = {"type": "RECORD", "stream": "job", "record": {"TRACKOR_ID": 7, "F_NOTE": "as-int"}}
+    first = run_target(config, lines(SCHEMA_MSG, as_int, STATE_MSG))
+    assert first.returncode == 0, first.stderr
+    assert read_back(workspace, "job:7")["attributes"]["F_NOTE"]["value"] == "as-int"
+
+    as_str = {"type": "RECORD", "stream": "job", "record": {"TRACKOR_ID": "7", "F_NOTE": "as-str"}}
+    second = run_target(config, lines(SCHEMA_MSG, as_str, STATE_MSG))
+    assert second.returncode == 0, second.stderr
+    assert read_back(workspace, "job:7")["attributes"]["F_NOTE"]["value"] == "as-str"
+
+
+def test_dead_stdout_consumer_is_a_clean_one_line_failure(workspace: Workspace):
+    # Downstream (the STATE consumer) dies before the target echoes STATE:
+    # the record before it is already durable, and the failure must be the
+    # documented one-liner, not a BrokenPipeError traceback.
+    config = workspace.make_config(STREAMS)
+    stdin_text = lines(SCHEMA_MSG, record_msg("J-1", F_NOTE="durable before the pipe died"), STATE_MSG)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "target_gantry", "--config", str(config)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert proc.stdin is not None
+    assert proc.stdout is not None
+    assert proc.stderr is not None
+    proc.stdin.write(stdin_text)
+    proc.stdin.close()
+    proc.stdout.close()  # the consumer's end of the pipe goes away
+    returncode = proc.wait(timeout=60)
+    stderr = proc.stderr.read()
+    proc.stderr.close()
+
+    assert returncode == 1
+    assert "target-gantry: stdout closed by consumer; 1 records already durable" in stderr
+    # The whole story is that one line: no traceback, and no "Exception
+    # ignored on flushing sys.stdout" from the interpreter's exit-time flush
+    # (which would also clobber the exit code).
+    assert "Traceback" not in stderr
+    assert "Exception ignored" not in stderr
+    assert "BrokenPipeError" not in stderr
+    assert len(workspace.log_lines()) == 1
 
 
 def test_caller_identity_is_recorded_on_the_fact(workspace: Workspace):

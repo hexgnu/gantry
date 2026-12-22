@@ -44,3 +44,11 @@ def test_duplicate_top_level_key_is_a_startup_failure(tmp_path: Path):
     text = json.dumps(VALID_CONFIG)[:-1] + ', "caller_identity": "someone-else"}'
     with pytest.raises(ConfigError, match=r"config: duplicate key 'caller_identity'"):
         load_config(write(tmp_path, text))
+
+
+def test_removed_batch_size_key_fails_loudly_naming_it(tmp_path: Path):
+    # batch_size was removed (buffering widened the crash blast-radius for
+    # zero throughput); an old config carrying it must fail naming the key,
+    # not silently ignore it.
+    with pytest.raises(ConfigError, match=r"unknown keys \['batch_size'\]"):
+        load_config(write(tmp_path, json.dumps({**VALID_CONFIG, "batch_size": 100})))

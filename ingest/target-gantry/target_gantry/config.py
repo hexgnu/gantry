@@ -40,7 +40,6 @@ class Config:
     gantry_schema: str
     caller_identity: str
     provenance_class: str
-    batch_size: int
     streams: dict[str, StreamConfig]
 
 
@@ -84,9 +83,11 @@ def _reject_unknown_keys(obj: dict, known: frozenset[str], where: str) -> None:
         raise ConfigError(f"{where}: unknown keys {unknown} (typo? known keys: {sorted(known)})")
 
 
-_TOP_KEYS = frozenset(
-    {"gantry_bin", "gantry_log", "gantry_schema", "caller_identity", "provenance_class", "batch_size", "streams"}
-)
+# batch_size was removed deliberately: buffering records in the target only
+# widened the crash blast-radius (unflushed records lost on a crash) while
+# delivering zero throughput, since the wire is one assert_facts call per
+# record either way. Old configs carrying it fail here with the key named.
+_TOP_KEYS = frozenset({"gantry_bin", "gantry_log", "gantry_schema", "caller_identity", "provenance_class", "streams"})
 _STREAM_KEYS = frozenset({"entity_key", "asof_property", "properties"})
 
 
@@ -120,9 +121,6 @@ def load_config(path: str) -> Config:
     provenance_class = raw.get("provenance_class", "attested")
     if provenance_class not in PROVENANCE_CLASSES:
         raise ConfigError(f"provenance_class must be one of {PROVENANCE_CLASSES}, got {provenance_class!r}")
-    batch_size = raw.get("batch_size", 100)
-    if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
-        raise ConfigError(f"batch_size must be a positive integer, got {batch_size!r}")
     streams_raw = raw.get("streams")
     if not isinstance(streams_raw, dict) or not streams_raw:
         raise ConfigError("streams must be a non-empty object mapping stream name to its mapping")
@@ -137,6 +135,5 @@ def load_config(path: str) -> Config:
         gantry_schema=_require_str(raw, "gantry_schema", "config"),
         caller_identity=_require_str(raw, "caller_identity", "config"),
         provenance_class=provenance_class,
-        batch_size=batch_size,
         streams={name: _stream_config(name, s) for name, s in streams_raw.items()},
     )

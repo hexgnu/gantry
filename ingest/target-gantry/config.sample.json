@@ -4,7 +4,6 @@
   "gantry_schema": "/etc/gantry/schema.json",
   "caller_identity": "tap-onevizion-ingest",
   "provenance_class": "attested",
-  "batch_size": 100,
   "streams": {
     "job": {
       "entity_key": "TRACKOR_ID",

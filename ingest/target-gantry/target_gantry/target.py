@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -89,12 +90,6 @@ class StreamState:
     properties: tuple[str, ...]
 
 
-@dataclass(frozen=True)
-class PendingRecord:
-    entity: str
-    params: dict
-
-
 def _require(msg: dict, key: str, msg_type: str) -> object:
     value = msg.get(key)
     if value is None:
@@ -112,7 +107,7 @@ class Target:
         self.client = client
         self.out = out
         self.streams: dict[str, StreamState] = {}
-        self.pending: list[PendingRecord] = []
+        self.records_durable = 0
         self.gantry_attributes: frozenset[str] = frozenset()
 
     def validate_startup(self) -> None:
@@ -158,18 +153,35 @@ class Target:
             elif msg_type == "RECORD":
                 self._handle_record(msg)
             elif msg_type == "STATE":
-                self.flush()
-                self.out.write(raw if raw.endswith("\n") else raw + "\n")
-                self.out.flush()
+                # Every record before this line was asserted and acked (one
+                # wire call per record, acked means fsynced), so the echo's
+                # durability promise holds with no flush step.
+                try:
+                    self.out.write(raw if raw.endswith("\n") else raw + "\n")
+                    self.out.flush()
+                except OSError as exc:
+                    raise TargetError(
+                        f"stdout closed by consumer; {self.records_durable} records already durable"
+                    ) from exc
+            elif msg_type == "ACTIVATE_VERSION":
+                # Facts are append-only here, so version-based deletion has no
+                # meaning to apply: a trackor deleted upstream keeps its last
+                # facts current (README, Guarantees and limits).
+                _note(f"ACTIVATE_VERSION for stream {msg.get('stream')!r} acknowledged and ignored")
             else:
-                # Singer taps may emit types a target doesn't handle
-                # (ACTIVATE_VERSION etc.); facts are append-only here, so
-                # version-based deletion has no meaning to apply.
+                # Singer taps may emit types a target doesn't handle.
                 _note(f"ignoring unhandled message type {msg_type!r}")
-        self.flush()
 
     def _handle_schema(self, msg: dict) -> None:
         stream = str(_require(msg, "stream", "SCHEMA"))
+        if ":" in stream:
+            # ':' is the entity-id delimiter (entity = stream.lower() + ':' +
+            # key value); a stream named around it could collide with another
+            # stream's entities, so it is rejected, never escaped.
+            raise TargetError(
+                f"stream name {stream!r} contains ':', the entity-id delimiter "
+                f"(entity ids are '<stream lowercased>:<key value>'); rename the stream"
+            )
         stream_config = self.config.streams.get(stream)
         if stream_config is None:
             # Fail-closed: an unmapped stream's records would be dropped
@@ -212,7 +224,18 @@ class Target:
                 f"stream {stream}: record has no {state.config.entity_key!r} value, cannot form an "
                 f"entity id: {json.dumps(record)[:500]}"
             )
-        entity = f"{stream.lower()}:{key_value}"
+        # str() is the one stringification: int 7 and string "7" are the same
+        # entity, but an upstream type flip to "07" is a different one. Keeping
+        # the key's string form stable is an upstream-contract expectation
+        # (README, entity-id scheme).
+        key_text = str(key_value)
+        if ":" in key_text:
+            raise TargetError(
+                f"stream {stream}: {state.config.entity_key!r} value {key_text!r} contains ':', "
+                f"the entity-id delimiter (entity ids are '<stream lowercased>:<key value>'); "
+                f"such keys are rejected, never escaped"
+            )
+        entity = f"{stream.lower()}:{key_text}"
         asof = self._record_asof(state, record, stream, entity)
         facts = self._record_facts(state, record, stream, entity)
         if not facts:
@@ -239,9 +262,20 @@ class Target:
             "idempotency_key": idempotency_key(stream, entity, wire_facts, asof),
             "facts": fact_entries,
         }
-        self.pending.append(PendingRecord(entity=entity, params=params))
-        if len(self.pending) >= self.config.batch_size:
-            self.flush()
+        # One assert_facts call per record, immediately: one record is one
+        # entity snapshot, and committing it as one transaction keeps
+        # supersession atomic (a time-travel read never sees half a record).
+        # The ack means fsynced. An idempotent replay (same key, identical
+        # payload) answers ok with the original transaction,
+        # indistinguishable from success, exactly what a re-run of the same
+        # tap output should be. Any ok:false is fatal: a target must not drop
+        # records silently. There is no buffering: it would only widen the
+        # crash blast-radius while still costing one wire call per record.
+        try:
+            self.client.call("assert_facts", params)
+        except GantryToolError as exc:
+            raise TargetError(f"record for entity {entity} rejected: {exc}") from exc
+        self.records_durable += 1
 
     @staticmethod
     def _record_asof(state: StreamState, record: dict, stream: str, entity: str) -> float | None:
@@ -277,21 +311,6 @@ class Target:
             facts[prop] = value
         return facts
 
-    def flush(self) -> None:
-        """One assert_facts call per record: one record is one entity snapshot,
-        and committing it as one transaction keeps supersession atomic (a
-        time-travel read never sees half a record). The ack means fsynced. An
-        idempotent replay (same key, identical payload) answers ok with the
-        original transaction, indistinguishable from success, exactly what a
-        re-run of the same tap output should be. Any ok:false is fatal: a
-        target must not drop records silently."""
-        for pending in self.pending:
-            try:
-                self.client.call("assert_facts", pending.params)
-            except GantryToolError as exc:
-                raise TargetError(f"record for entity {pending.entity} rejected: {exc}") from exc
-        self.pending.clear()
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -308,6 +327,11 @@ def main() -> None:
         target.validate_startup()
         target.run(sys.stdin)
     except (ConfigError, TargetError, GantryWireError, GantryToolError) as exc:
+        # When stdout's consumer died, the interpreter's exit-time flush of
+        # sys.stdout would raise again and print an "Exception ignored"
+        # traceback after our one-line error; pointing the fd at /dev/null
+        # keeps that line the whole story.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         sys.exit(f"target-gantry: {exc}")
     finally:
         if client is not None:
