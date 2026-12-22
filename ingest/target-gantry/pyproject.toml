@@ -1,0 +1,49 @@
+[project]
+name = "target-gantry"
+version = "0.1.0"
+description = "Singer target that loads tap output into gantry's fact log over bin/mcp's stdin/stdout wire."
+requires-python = ">=3.11"
+# Pure stdlib on purpose: a target parses three Singer message types and
+# talks to a child process; singer-python would add ceremony, not safety.
+dependencies = []
+
+[project.scripts]
+target-gantry = "target_gantry.target:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+# 120 absorbs the long prose comments and test-case literals; ruff format
+# wraps actual code well short of it.
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "D",       # docstrings optional here; comments carry the why, not API docs
+    "ANN",     # dataclasses carry the real types; annotating every def is ceremony
+    "COM812",  # conflicts with ruff format's trailing-comma handling
+    "CPY001",  # no copyright headers in this repo
+    "EM101",   # inline exception messages are house style; assign-first is ceremony
+    "EM102",   # same, f-string variant
+    "TRY003",  # same: the message belongs on the raise line
+    "PLR2004", # limits and defaults are deliberately stated values
+    "TC001",   # TYPE_CHECKING import blocks hide real imports for zero runtime win here
+]
+
+[tool.ruff.lint.per-file-ignores]
+# S603: spawning the operator-configured gantry binary is this module's purpose.
+"target_gantry/client.py" = ["S603"]
+# S101: pytest asserts. S603/S607: tests deliberately spawn the target and
+# bin/mcp, and sh/dune resolve from PATH by the build environment's contract.
+# INP001: pytest's rootdir tests need no package __init__.
+"tests/*" = ["S101", "S603", "S607", "INP001"]

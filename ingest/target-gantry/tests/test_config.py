@@ -1,0 +1,46 @@
+"""Config loading is fail-closed: a duplicated JSON key anywhere in the file
+must stop the run naming the key, because json.loads would otherwise keep the
+last value and silently drop the first mapping."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from target_gantry.config import ConfigError, load_config
+
+VALID_CONFIG = {
+    "gantry_bin": "/bin/true",
+    "gantry_log": "/var/lib/gantry/factlog.jsonl",
+    "gantry_schema": "/etc/gantry/schema.json",
+    "caller_identity": "ingest-test",
+    "streams": {"job": {"entity_key": "TRACKOR_KEY"}},
+}
+
+
+def write(tmp_path: Path, text: str) -> str:
+    config_path = tmp_path / "config.json"
+    config_path.write_text(text, encoding="utf-8")
+    return str(config_path)
+
+
+def test_valid_config_loads(tmp_path: Path):
+    config = load_config(write(tmp_path, json.dumps(VALID_CONFIG)))
+    assert config.caller_identity == "ingest-test"
+    assert config.streams["job"].entity_key == "TRACKOR_KEY"
+
+
+def test_duplicate_stream_block_is_a_startup_failure_naming_the_key(tmp_path: Path):
+    text = json.dumps(VALID_CONFIG).replace(
+        '"streams": {"job": {"entity_key": "TRACKOR_KEY"}}',
+        '"streams": {"job": {"entity_key": "TRACKOR_KEY", "properties": ["F_NOTE"]}, '
+        '"job": {"entity_key": "TRACKOR_KEY", "properties": ["CLEARANCE_FT"]}}',
+    )
+    with pytest.raises(ConfigError, match=r"config\.streams: duplicate key 'job'"):
+        load_config(write(tmp_path, text))
+
+
+def test_duplicate_top_level_key_is_a_startup_failure(tmp_path: Path):
+    text = json.dumps(VALID_CONFIG)[:-1] + ', "caller_identity": "someone-else"}'
+    with pytest.raises(ConfigError, match=r"config: duplicate key 'caller_identity'"):
+        load_config(write(tmp_path, text))

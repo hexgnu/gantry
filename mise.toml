@@ -23,12 +23,13 @@ echo 'build: ok'
 """
 
 [tasks.test]
-description = "dune runtest + shim build/test + benchmark pytest"
+description = "dune runtest + shim build/test + benchmark pytest + target-gantry pytest"
 run = """
 eval "$(opam env)"
 dune runtest
 cd shim/gantry-mcp && pnpm run build && pnpm test
 cd ../../benchmarks/grounding && .venv/bin/python -m pytest
+cd ../../ingest/target-gantry && uv sync && .venv/bin/python -m pytest
 echo 'test: ok'
 """
 
@@ -43,6 +44,9 @@ cd benchmarks/grounding
 uvx ruff check .
 uvx ruff format --check .
 PYRIGHT_PYTHON_FORCE_VERSION=1.1.407 uvx pyright@1.1.407 .
+cd ../../ingest/target-gantry
+uvx ruff check .
+uvx ruff format --check .
 cd ../../shim/gantry-mcp
 pnpm exec biome check .
 echo 'lint: ok'

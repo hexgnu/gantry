@@ -134,6 +134,8 @@ see ADR-0024 for why a live relationship beat it.
 - `shim/gantry-mcp/`: TypeScript MCP shim fronting `bin/mcp`
   (protocol/transport only, no fact-log logic).
 - `benchmarks/grounding/`: spec 002's Python benchmark harness.
+- `ingest/target-gantry/`: Singer target loading tap output (e.g.
+  tap-onevizion) into the fact log over `bin/mcp`'s wire; see its README.
 - `examples/`: worked GSL programs (currently illustrative of target
   syntax, not yet parseable; see `insurance_claim_routing.gsl`).
 

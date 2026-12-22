@@ -1,0 +1,15 @@
+{
+  "gantry_bin": "/path/to/gantry/_build/default/bin/mcp/main.exe",
+  "gantry_log": "/var/lib/gantry/factlog.jsonl",
+  "gantry_schema": "/etc/gantry/schema.json",
+  "caller_identity": "tap-onevizion-ingest",
+  "provenance_class": "attested",
+  "batch_size": 100,
+  "streams": {
+    "job": {
+      "entity_key": "TRACKOR_ID",
+      "asof_property": "LAST_MODIFIED_TS",
+      "properties": ["F_NOTE", "CLEARANCE_FT", "F_FLAG"]
+    }
+  }
+}
