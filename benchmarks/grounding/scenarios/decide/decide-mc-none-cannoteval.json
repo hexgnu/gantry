@@ -17,6 +17,6 @@
   "ground_truth": {
     "verdict": "cannot_evaluate",
     "clause": "1.1 HVAC clearance",
-    "reason": "no measured_clearance_ft fact was captured for job_3"
+    "reason": "nobody ever took a clearance measurement for job_3, so there is nothing to check against the 5.0ft minimum"
   }
 }

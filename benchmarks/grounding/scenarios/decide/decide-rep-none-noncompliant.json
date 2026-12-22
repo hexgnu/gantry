@@ -25,6 +25,6 @@
   "ground_truth": {
     "verdict": "non_compliant",
     "clause": "2.3 PPE - arc flash suit worn",
-    "reason": "arc_flash_suit_worn was captured as false for job_11"
+    "reason": "the tech explicitly logged that job_11's arc flash suit was NOT worn, so the requirement is not met"
   }
 }

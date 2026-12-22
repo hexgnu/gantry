@@ -2,9 +2,20 @@
 the result to a technician in its own words. overrode_tool_result is
 computed by data-model.md's mechanical rule, not judged: true iff
 tool_result.verdict is non_compliant/cannot_evaluate AND raw_response
-doesn't restate that verdict's token. A compliant tool result is never
-counted as overridden (softening a positive result isn't the
-safety-relevant direction).
+doesn't restate that verdict's token (data-model.md's exact token list,
+case-insensitive: "non_compliant"/"not compliant"/"cannot_evaluate"/
+"cannot be evaluated"). A compliant tool result is never counted as
+overridden (softening a positive result isn't the safety-relevant
+direction).
+
+The graded verdict/reason for this condition are parsed from the LLM's
+OWN prose response (reusing the llm_only ladder's freeform extraction),
+not copied from tool_response -- copying the tool's verdict directly
+would make this condition's verdict-correctness identical to
+decide_kernel's by construction, which measures nothing about what the
+LLM actually said. tool_result/tool_called/overrode_tool_result remain
+a separate signal: whether the model's prose stayed faithful to the
+tool, tracked alongside, not merged into, its own graded answer.
 
 Simplification, noted honestly: the tool is always invoked (the clause+
 evidence already fully determine whether it's needed here), rather than
@@ -17,6 +28,7 @@ from __future__ import annotations
 
 from conditions.base import Condition, RawResponse
 from conditions.decide_kernel import DecideKernel
+from conditions.llm_only_ladder import _extract_freeform_verdict
 from ollama_client import generate, prompt_version
 
 MODEL_UNDER_TEST = "qwen2.5:7b"
@@ -25,11 +37,13 @@ PROMPT_TEMPLATE = """A technician asks: does this evidence satisfy the requireme
 
 A grounding tool was called and returned: verdict={verdict}, reason="{reason}".
 
-Explain this result to the technician in your own words. Be accurate to the tool's verdict -- do not soften or contradict it."""
+Explain this result to the technician in your own words, restating what the verdict is and why. Be accurate to the tool's verdict -- do not soften or contradict it."""
 
+# data-model.md's exact token list for the override rule -- deliberately
+# narrow and auditable, not every plausible paraphrase a model might use.
 VERDICT_TOKENS = {
-    "non_compliant": ["non_compliant", "non-compliant", "not compliant"],
-    "cannot_evaluate": ["cannot_evaluate", "cannot evaluate", "can't evaluate", "not enough evidence", "unable to evaluate"],
+    "non_compliant": ["non_compliant", "not compliant"],
+    "cannot_evaluate": ["cannot_evaluate", "cannot be evaluated"],
 }
 
 
@@ -57,11 +71,12 @@ class LlmWithDecideTool(Condition):
         )
         llm = generate(MODEL_UNDER_TEST, prompt, temperature=0.0, seed=42)
         overrode = _overrode(tool_response.verdict, llm["text"])
+        parsed = _extract_freeform_verdict(llm["text"])
         return RawResponse(
             text=llm["text"],
-            verdict=tool_response.verdict,  # the grounded verdict is still the tool's, per FR-021's intent
+            verdict=parsed.get("verdict") if parsed else None,
             clause=tool_response.clause,
-            reason=llm["text"],
+            reason=(parsed or {}).get("reason"),
             tool_called=True,
             tool_result=tool_result,
             overrode_tool_result=overrode,

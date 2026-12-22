@@ -25,6 +25,6 @@
   "ground_truth": {
     "verdict": "cannot_evaluate",
     "clause": "2.3 PPE - arc flash suit worn",
-    "reason": "no arc_flash_suit_worn fact was captured for job_17"
+    "reason": "the suit-worn entry on file is about job_18, not job_17, so job_17 has nothing recorded to check"
   }
 }

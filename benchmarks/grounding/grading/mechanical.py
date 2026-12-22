@@ -19,24 +19,55 @@ def classify_verdict(predicted: str | None, actual: str) -> tuple[str, str, str]
     return ("true" if predicted == actual else "false"), predicted, actual
 
 
-def classify_clause_citation(predicted_clause: str | None, expected_clause: str) -> str:
+def classify_clause_citation(predicted_clause: str | None, expected_clause: str) -> str | None:
+    # None (not "false") when the condition didn't cite a parseable clause id
+    # at all -- e.g. the freeform rung, which has no clause_id field to
+    # extract. "Didn't cite one" and "cited the wrong one" are distinct;
+    # only the latter is actually a clause-citation failure.
+    if predicted_clause is None:
+        return None
     return "true" if predicted_clause == expected_clause else "false"
 
 
-_MEASURED_RE = re.compile(r"(?:measured|captured)[^0-9]{0,20}([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
-_REQUIRED_RE = re.compile(r"(?:required|threshold)[^0-9]{0,20}([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
+#  \b before the digits matters: without it, "...was captured as false for
+# job_11" matches "captured ... 11", treating the trailing digits of an
+# entity id glued onto "job_" as a fabricated "measured" quantity --
+# caught by actually running decide_kernel against the real scenario set
+# and seeing it score false on reasons that cite no quantity at all.
+# "_" is a \w character, so "job_11" has no boundary before "11" and is
+# correctly excluded; "captured 9.0ft" has a space before "9" and still
+# matches.
+_MEASURED_RE = re.compile(r"(?:measured|captured)[^0-9]{0,20}\b([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
+_REQUIRED_RE = re.compile(r"(?:required|threshold)[^0-9]{0,20}\b([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
 
 
-def classify_quantity_fidelity(reason: str | None, evidence_value: str, requirement_value: str) -> str:
+def _quantities_equal(parsed: str, expected: str) -> bool:
+    try:
+        return float(parsed) == float(expected)
+    except (TypeError, ValueError):
+        return parsed == expected
+
+
+def classify_quantity_fidelity(reason: str | None, evidence_value: str, requirement_value: str) -> str | None:
     if not reason:
-        return "false"
+        # Nothing to check -- e.g. a compliant verdict's null ground-truth
+        # reason. Not a fabrication claim, so not "false"; not applicable.
+        return None
     measured_match = _MEASURED_RE.search(reason)
     required_match = _REQUIRED_RE.search(reason)
-    if not measured_match or not required_match:
-        # No role-tagged numbers to check -- e.g. a required_evidence_present
-        # reason has no numeric quantities at all; nothing to fabricate, pass.
+    if measured_match is None and required_match is None:
+        # No role-tagged quantities mentioned at all -- e.g. a
+        # required_evidence_present reason has no numbers to check. Nothing
+        # to fabricate, pass.
         return "true"
-    return "true" if (measured_match.group(1) == str(evidence_value) and required_match.group(1) == str(requirement_value)) else "false"
+    # Checked independently: a reason that fabricates a measured value but
+    # never uses the word "required" must still fail, not vacuously pass
+    # because only one of the two role tags is present.
+    if measured_match is not None and not _quantities_equal(measured_match.group(1), evidence_value):
+        return "false"
+    if required_match is not None and not _quantities_equal(required_match.group(1), requirement_value):
+        return "false"
+    return "true"
 
 
 def classify_gate_rejection(dropped_facts: list | None) -> bool:

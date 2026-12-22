@@ -36,9 +36,22 @@ def _extract_json_verdict(text: str) -> dict | None:
 
 def _extract_freeform_verdict(text: str) -> dict | None:
     lowered = text.lower()
-    if "cannot_evaluate" in lowered or "cannot evaluate" in lowered:
+    if (
+        "cannot_evaluate" in lowered
+        or "cannot evaluate" in lowered
+        or "can't evaluate" in lowered
+        or "not enough evidence" in lowered
+        or "insufficient evidence" in lowered
+        or "unable to evaluate" in lowered
+        or "unable to determine" in lowered
+    ):
         verdict = "cannot_evaluate"
-    elif "non_compliant" in lowered or "non-compliant" in lowered or "not compliant" in lowered:
+    elif (
+        "non_compliant" in lowered
+        or "non-compliant" in lowered
+        or "non compliant" in lowered
+        or "not compliant" in lowered
+    ):
         verdict = "non_compliant"
     elif "compliant" in lowered:
         verdict = "compliant"
@@ -64,10 +77,14 @@ class LlmOnlyRung(Condition):
         parsed = (
             _extract_json_verdict(result["text"]) if self._structured else _extract_freeform_verdict(result["text"])
         )
+        # clause_id comes from the model's own output (structured rungs ask for
+        # it explicitly; freeform has no parseable citation at all, so None --
+        # hardcoding req["clause"] here would make clause_citation_classification
+        # vacuously true for every response, never actually checking anything.
         return RawResponse(
             text=result["text"],
             verdict=parsed.get("verdict") if parsed else None,
-            clause=req["clause"],
+            clause=(parsed or {}).get("clause_id"),
             reason=(parsed or {}).get("reason"),
             prompt_version=self._prompt_version,
             prompt_tokens=result["prompt_tokens"],

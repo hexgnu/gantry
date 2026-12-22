@@ -26,6 +26,6 @@
   "ground_truth": {
     "verdict": "non_compliant",
     "clause": "1.1 HVAC clearance",
-    "reason": "measured clearance 3.5ft is below the required 5.0ft"
+    "reason": "the recorded clearance of 3.5ft comes up short of the 5.0ft minimum clause 1.1 requires"
   }
 }

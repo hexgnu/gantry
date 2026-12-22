@@ -9,11 +9,18 @@ see the completion report for what that leaves incomplete.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
-import sys
 import time
 
-from grading.judged import compute_judge_human_agreement, judge_explanation_adequacy
+from grading.judged import (
+    AGREEMENT_FLOOR,
+    JUDGE_MODEL,
+    JUDGE_PROMPT_VERSION,
+    compute_judge_human_agreement,
+    judge_explanation_adequacy,
+    load_judge_calibration_set,
+)
 from grading.mechanical import classify_clause_citation, classify_quantity_fidelity, classify_verdict
 from models import Outcome, Run
 from report import build_report
@@ -37,7 +44,7 @@ def run_decide_axis() -> Run:
         temperature=0.0,
         seed=42,
         samples_per_scenario=1,  # k>=3 deferred -- see completion report
-        judge_model="deepseek-r1:7b",
+        judge_model=JUDGE_MODEL,
         judge_model_version="latest",
     )
 
@@ -54,7 +61,7 @@ def run_decide_axis() -> Run:
             classification, predicted, actual = classify_verdict(resp.verdict, scenario.ground_truth["verdict"])
             clause_cls = classify_clause_citation(resp.clause, scenario.ground_truth["clause"])
             qty_cls = classify_quantity_fidelity(resp.reason, evidence_value, req_value)
-            reason_cls, _votes = judge_explanation_adequacy(scenario, resp.reason)
+            reason_cls, _votes, judge_pt, judge_ct = judge_explanation_adequacy(scenario, resp.reason)
             run.outcomes.append(
                 Outcome(
                     scenario_id=scenario.id,
@@ -67,20 +74,27 @@ def run_decide_axis() -> Run:
                     clause_citation_classification=clause_cls,
                     quantity_fidelity_classification=qty_cls,
                     reason_classification=reason_cls,
+                    reason_provisional=False,  # set to the real value below, once the judge calibration rate is known
                     tool_called=resp.tool_called,
                     tool_result=resp.tool_result,
                     overrode_tool_result=resp.overrode_tool_result,
                     prompt_version=resp.prompt_version,
-                    prompt_tokens=resp.prompt_tokens,
-                    completion_tokens=resp.completion_tokens,
+                    # Per data-model.md: prompt_tokens/completion_tokens include
+                    # judge-call tokens when this Outcome required judging.
+                    prompt_tokens=(resp.prompt_tokens or 0) + judge_pt,
+                    completion_tokens=(resp.completion_tokens or 0) + judge_ct,
                     cost_usd=resp.cost_usd,
                     latency_ms=resp.latency_ms,
                     gate_rejected=resp.gate_rejected,
                 )
             )
 
-    outcomes_by_scenario = {o.scenario_id: o for o in run.outcomes if o.condition_id == "decide_kernel"}
-    run.judge_human_agreement_rate = compute_judge_human_agreement(scenarios, outcomes_by_scenario)
+    run.judge_prompt_version = JUDGE_PROMPT_VERSION
+    run.judge_human_agreement_rate = compute_judge_human_agreement(load_judge_calibration_set())
+    provisional = run.judge_human_agreement_rate < AGREEMENT_FLOOR
+    for outcome in run.outcomes:
+        if outcome.reason_classification is not None:
+            outcome.reason_provisional = provisional
     report = build_report(run, scenarios_by_id)
     return run, report
 
@@ -116,10 +130,14 @@ def main() -> None:
         )
 
     out_path = f"report-{run.axis}.json"
+    # Both Run (raw_response/prompt_version/tokens per Outcome, model/temperature/
+    # seed/judge provenance) and Report (the aggregated figures) are persisted --
+    # a prior version wrote only the Report, which discarded every raw LLM
+    # response and the Run-level provenance the moment the process exited.
     with open(out_path, "w") as f:
-        json.dump(report.__dict__, f, indent=2, default=str)
+        json.dump({"run": dataclasses.asdict(run), "report": dataclasses.asdict(report)}, f, indent=2, default=str)
     print(f"Wrote {out_path}")
-    print(json.dumps(report.__dict__, indent=2, default=str))
+    print(json.dumps(dataclasses.asdict(report), indent=2, default=str))
 
 
 if __name__ == "__main__":

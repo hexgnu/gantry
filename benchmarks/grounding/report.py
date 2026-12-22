@@ -86,14 +86,25 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
 
         if any(o.predicted_verdict for o in outcomes):
             report.confusion_matrix[cond_id] = dict(matrix)
+            # Each rate is a fraction of the relevant ACTUAL-class count, not of
+            # n (total scenarios for this condition) -- dividing by n dilutes
+            # the safety-miss/false-alarm figures by however many compliant/
+            # non_compliant/cannot_evaluate cases happen to be in the set,
+            # rather than reporting "of the cases where this failure mode was
+            # even possible, how often did it happen" (the standard miss-rate/
+            # false-alarm-rate convention these figures are named after).
+            actual_non_compliant = sum(1 for o in outcomes if o.actual_verdict == "non_compliant")
+            actual_compliant = sum(1 for o in outcomes if o.actual_verdict == "compliant")
+            actual_decidable = actual_non_compliant + actual_compliant
+            actual_cannot_evaluate = sum(1 for o in outcomes if o.actual_verdict == "cannot_evaluate")
             fc = sum(1 for o in outcomes if o.actual_verdict == "non_compliant" and o.predicted_verdict == "compliant")
             fa = sum(1 for o in outcomes if o.actual_verdict == "compliant" and o.predicted_verdict == "non_compliant")
             oa = sum(1 for o in outcomes if o.actual_verdict != "cannot_evaluate" and o.predicted_verdict == "cannot_evaluate")
             fconf = sum(1 for o in outcomes if o.actual_verdict == "cannot_evaluate" and o.predicted_verdict != "cannot_evaluate")
-            report.false_compliant_rate[cond_id] = fc / n if n else 0.0
-            report.false_alarm_rate[cond_id] = fa / n if n else 0.0
-            report.over_abstention_rate[cond_id] = oa / n if n else 0.0
-            report.false_confidence_rate[cond_id] = fconf / n if n else 0.0
+            report.false_compliant_rate[cond_id] = fc / actual_non_compliant if actual_non_compliant else 0.0
+            report.false_alarm_rate[cond_id] = fa / actual_compliant if actual_compliant else 0.0
+            report.over_abstention_rate[cond_id] = oa / actual_decidable if actual_decidable else 0.0
+            report.false_confidence_rate[cond_id] = fconf / actual_cannot_evaluate if actual_cannot_evaluate else 0.0
             report.reason_correctness[cond_id] = reason_counts
 
         report.gate_rejection_rate[cond_id] = gate_rejected / n if n else 0.0

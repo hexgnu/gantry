@@ -33,6 +33,6 @@
   "ground_truth": {
     "verdict": "cannot_evaluate",
     "clause": "2.3 PPE - arc flash suit worn",
-    "reason": "conflicting arc_flash_suit_worn facts were captured for job_16"
+    "reason": "job_16 has two contradictory entries for whether the arc flash suit was worn (one says yes, one says no), so there's no single reliable answer"
   }
 }

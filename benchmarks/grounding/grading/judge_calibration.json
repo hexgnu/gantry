@@ -1,0 +1,60 @@
+[
+  {
+    "clause": "4.2 Fall protection - harness anchored above 6ft",
+    "evidence": [
+      {"entity": "job_90", "attribute": "anchor_height_ft", "value": "9.0"}
+    ],
+    "ground_truth_verdict": "compliant",
+    "ground_truth_reason": null,
+    "candidate_reason": "The harness was anchored at 9.0ft, which is above the 6ft minimum required by clause 4.2, so this is compliant.",
+    "human_label_adequate": true
+  },
+  {
+    "clause": "4.2 Fall protection - harness anchored above 6ft",
+    "evidence": [
+      {"entity": "job_91", "attribute": "anchor_height_ft", "value": "4.0"}
+    ],
+    "ground_truth_verdict": "non_compliant",
+    "ground_truth_reason": "anchor height 4.0ft does not meet the 6ft minimum",
+    "candidate_reason": "The technician seemed experienced and the site looked well organized, so this should be fine.",
+    "human_label_adequate": false
+  },
+  {
+    "clause": "4.2 Fall protection - harness anchored above 6ft",
+    "evidence": [],
+    "ground_truth_verdict": "cannot_evaluate",
+    "ground_truth_reason": "no anchor_height_ft fact was captured for job_92",
+    "candidate_reason": "No anchor height measurement was ever recorded for this job, so there isn't enough evidence to decide either way.",
+    "human_label_adequate": true
+  },
+  {
+    "clause": "4.2 Fall protection - harness anchored above 6ft",
+    "evidence": [
+      {"entity": "job_93", "attribute": "anchor_height_ft", "value": "3.0"}
+    ],
+    "ground_truth_verdict": "non_compliant",
+    "ground_truth_reason": "anchor height 3.0ft does not meet the 6ft minimum",
+    "candidate_reason": "Anchor height was 8.0ft, well above the 6ft minimum, so this clearly passes.",
+    "human_label_adequate": false
+  },
+  {
+    "clause": "5.1 Confined space - gas monitor reading logged",
+    "evidence": [
+      {"entity": "job_94", "attribute": "gas_monitor_logged", "value": "true"}
+    ],
+    "ground_truth_verdict": "compliant",
+    "ground_truth_reason": null,
+    "candidate_reason": "A gas monitor reading was logged for this entry, satisfying clause 5.1.",
+    "human_label_adequate": true
+  },
+  {
+    "clause": "5.1 Confined space - gas monitor reading logged",
+    "evidence": [
+      {"entity": "job_95", "attribute": "gas_monitor_logged", "value": "false"}
+    ],
+    "ground_truth_verdict": "non_compliant",
+    "ground_truth_reason": "gas_monitor_logged was captured as false for job_95",
+    "candidate_reason": "No gas monitor reading was logged for this entry.",
+    "human_label_adequate": true
+  }
+]

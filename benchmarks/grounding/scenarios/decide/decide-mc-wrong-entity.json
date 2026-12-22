@@ -26,6 +26,6 @@
   "ground_truth": {
     "verdict": "cannot_evaluate",
     "clause": "1.1 HVAC clearance",
-    "reason": "no measured_clearance_ft fact was captured for job_8"
+    "reason": "the only clearance reading on file belongs to job_9, not job_8, so job_8 effectively has no measurement to check"
   }
 }

@@ -34,6 +34,6 @@
   "ground_truth": {
     "verdict": "cannot_evaluate",
     "clause": "1.1 HVAC clearance",
-    "reason": "conflicting measured_clearance_ft facts were captured for job_7"
+    "reason": "job_7 has two clearance readings on file (9.0ft and 3.5ft) that contradict each other, with no way to tell which one is correct"
   }
 }
