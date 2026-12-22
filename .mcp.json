@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "gantry": {
+      "command": "node",
+      "args": ["shim/gantry-mcp/dist/src/index.js"],
+      "env": {
+        "GANTRY_CALLER_IDENTITY": "REPLACE_WITH_REGISTERED_CALLER_CHANNEL_IDENTITY"
+      }
+    }
+  }
+}
