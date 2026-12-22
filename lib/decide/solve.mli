@@ -12,15 +12,24 @@
 (* --- Rule-set structural soundness --- *)
 
 type contradiction =
-  | Duplicate_clause of { clause : string; conflicting_params : (string * string) list }
-  | Overlapping_scope of { clause_a : string; clause_b : string; entity : string; attribute : string }
+  | Duplicate_clause of {
+      clause : string;
+      conflicting_params : (string * string) list;
+    }
+  | Overlapping_scope of {
+      clause_a : string;
+      clause_b : string;
+      entity : string;
+      attribute : string;
+    }
 
-type soundness_result =
-  | Sound
-  | Unsound of contradiction
+type soundness_result = Sound | Unsound of contradiction
 
 val check_soundness :
-  rule_set_version:string -> Decide.requirement list -> timeout_s:int -> (soundness_result, Reasoning_backend.status) result
+  rule_set_version:string ->
+  Decide.requirement list ->
+  timeout_s:int ->
+  (soundness_result, Reasoning_backend.status) result
 
 (* --- Minimum-cost evidence-capture planning --- *)
 
@@ -39,4 +48,7 @@ type plan = {
   total_captures : int;
 }
 
-val plan_evidence_capture : open_requirement list -> timeout_s:int -> (plan, Reasoning_backend.status) result
+val plan_evidence_capture :
+  open_requirement list ->
+  timeout_s:int ->
+  (plan, Reasoning_backend.status) result

@@ -14,12 +14,14 @@ type fact_result =
   | Fact_ok of Core.current_fact
   | Fact_dropped of Gate.fact_drop
 
-val requirement_of_json : Yojson.Safe.t -> (Decide.requirement, Jsondec.decode_error) result
+val requirement_of_json :
+  Yojson.Safe.t -> (Decide.requirement, Jsondec.decode_error) result
 
 (* Currency and timestamp defaults are all anchored to [evaluated_at],
    never wall-clock now: replaying a recorded payload after its
    facts expire must evaluate exactly as it did when recorded. *)
 val fact_of_json : Yojson.Safe.t -> evaluated_at:float -> fact_result
-
 val fact_drop_to_json : Gate.fact_drop -> Yojson.Safe.t
-val verdict_to_json : Decide.verdict -> dropped:Gate.fact_drop list -> Yojson.Safe.t
+
+val verdict_to_json :
+  Decide.verdict -> dropped:Gate.fact_drop list -> Yojson.Safe.t

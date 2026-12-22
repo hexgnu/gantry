@@ -102,9 +102,7 @@ def _parse_vote(raw_text: str) -> Vote:
     return "unparseable"
 
 
-def judge_explanation_adequacy(
-    scenario: Scenario, candidate_reason: str | None, k: int = DEFAULT_K
-) -> JudgeResult:
+def judge_explanation_adequacy(scenario: Scenario, candidate_reason: str | None, k: int = DEFAULT_K) -> JudgeResult:
     """Blinded k-sample majority vote. No candidate reason means NO judge
     call: status "not_judged", never an inadequate verdict the judge did not
     render. Token totals are folded into the calling Outcome's own counts
@@ -154,10 +152,7 @@ def load_judge_calibration_set() -> list[dict]:
         )
     raw = json.loads(CALIBRATION_PATH.read_text())
     if not raw.get("cases"):
-        raise ValueError(
-            f"{CALIBRATION_PATH}: judge calibration set is empty; empty must never "
-            "mean agreement 1.0"
-        )
+        raise ValueError(f"{CALIBRATION_PATH}: judge calibration set is empty; empty must never mean agreement 1.0")
     cases = []
     for i, case in enumerate(raw["cases"]):
         scenario = Scenario(
@@ -167,7 +162,8 @@ def load_judge_calibration_set() -> list[dict]:
             setup={"requirement": {"clause": case["clause"]}, "evidence": case["evidence"]},
             ground_truth={"verdict": case["correct_verdict"]},
             adversarial_kind="none",
-            ground_truth_source="judge-calibration label, authored independently of the judge and of the benchmark scenario set",
+            ground_truth_source="judge-calibration label, authored independently of the judge "
+            "and of the benchmark scenario set",
         )
         cases.append(
             {

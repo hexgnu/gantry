@@ -16,11 +16,16 @@ let read_file path =
    program share one request). *)
 let demo_fact () =
   let raw =
-    Core.raw ~entity:"spike_run" ~attribute:"source" ~value:(Some (Core.Str "reasoning_demo"))
+    Core.raw ~entity:"spike_run" ~attribute:"source"
+      ~value:(Some (Core.Str "reasoning_demo"))
   in
   let now = Unix.gettimeofday () in
   let provenance =
-    { Core.asserted_by = "reasoning_demo"; asserted_at = now; provenance_class = Core.Attested }
+    {
+      Core.asserted_by = "reasoning_demo";
+      asserted_at = now;
+      provenance_class = Core.Attested;
+    }
   in
   let validity = { Core.asof = now; valid_until = None } in
   match Core.ground raw provenance validity with
@@ -44,7 +49,8 @@ let run_and_report label program_file =
   in
   Printf.printf "request envelope: %s\n"
     (Yojson.Safe.to_string
-       (Reasoning_backend.request_to_json { request with program = "<" ^ program_file ^ ">" }));
+       (Reasoning_backend.request_to_json
+          { request with program = "<" ^ program_file ^ ">" }));
   let response = Reasoning_backend.solve request in
   (match response with
   | Ok_result { atoms; cost } ->
@@ -53,9 +59,12 @@ let run_and_report label program_file =
         | Some c -> Printf.sprintf "proven optimal, jobs covered = %d" (-c)
         | None -> "satisfiable");
       List.iter (fun a -> Printf.printf "  (ungrounded candidate) %s\n" a) atoms
-  | Unsat -> Printf.printf "SOLVER RESULT: proven UNSATISFIABLE, no valid schedule exists\n"
+  | Unsat ->
+      Printf.printf
+        "SOLVER RESULT: proven UNSATISFIABLE, no valid schedule exists\n"
   | other -> Printf.printf "UNEXPECTED: %s\n" (Reasoning_backend.describe other));
-  Printf.printf "response envelope: %s\n" (Yojson.Safe.to_string (Reasoning_backend.response_to_json response));
+  Printf.printf "response envelope: %s\n"
+    (Yojson.Safe.to_string (Reasoning_backend.response_to_json response));
   print_newline ()
 
 let () =

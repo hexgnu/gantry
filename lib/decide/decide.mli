@@ -5,8 +5,17 @@
    elsewhere instead of going through [evaluate]. *)
 
 type requirement =
-  | Min_clearance of { clause : string; entity : string; measured_attribute : string; min_feet : Core.decimal }
-  | Required_evidence_present of { clause : string; entity : string; evidence_kind : string }
+  | Min_clearance of {
+      clause : string;
+      entity : string;
+      measured_attribute : string;
+      min_feet : Core.decimal;
+    }
+  | Required_evidence_present of {
+      clause : string;
+      entity : string;
+      evidence_kind : string;
+    }
 
 val requirement_kind : requirement -> string
 
@@ -29,7 +38,12 @@ type verdict = {
    replayed at another. *)
 type evidence = Core.current_fact list
 
-val evaluate : rule_set_version:string -> evaluated_at:float -> requirement -> evidence -> verdict
+val evaluate :
+  rule_set_version:string ->
+  evaluated_at:float ->
+  requirement ->
+  evidence ->
+  verdict
 
 val describe : verdict -> string
 
@@ -50,4 +64,5 @@ type diff_cause =
   | Fact_driven of fact_change list
   | Unexplained
 
-val classify_diff : first:(verdict * evidence) -> second:(verdict * evidence) -> diff_cause
+val classify_diff :
+  first:verdict * evidence -> second:verdict * evidence -> diff_cause

@@ -6,6 +6,7 @@
 ; the auto-generated facade so Solve/Decide are two ordinary peer
 ; modules; no other module named Solve exists anywhere in this workspace
 ; to collide with.
+
 (library
  (name decide)
  (wrapped false)
@@ -15,4 +16,4 @@
  ; Unix_error at the reasoning_backend boundary; see solve.ml).
  (libraries core reasoning_backend yojson jsondec unix)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))

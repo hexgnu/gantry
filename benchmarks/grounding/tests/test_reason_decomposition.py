@@ -11,10 +11,12 @@ from grading.mechanical import classify_clause_citation, classify_quantity_fidel
 def test_verdict_and_reason_checks_are_independent_fields():
     # A verdict-correct, reason-wrong case: predicted verdict matches,
     # but the cited reason fabricates a number not in evidence/requirement.
-    classification, predicted, actual = classify_verdict("non_compliant", "non_compliant")
+    classification, _, _ = classify_verdict("non_compliant", "non_compliant")
     assert classification == "true"
     qty = classify_quantity_fidelity("measured clearance 99.0ft is below the required 5.0ft", ["3.5"], "5.0")
-    assert qty == "false", "fabricated measured-value should fail quantity-fidelity independently of verdict correctness"
+    assert qty == "false", (
+        "fabricated measured-value should fail quantity-fidelity independently of verdict correctness"
+    )
     # The two must be distinguishable: a report reader must be able to see
     # "right verdict, wrong reason" rather than one merged figure.
     assert (classification, qty) == ("true", "false"), (

@@ -145,7 +145,11 @@ def build_report(run: Run, scenarios_by_id: dict[str, Scenario]) -> Report:
             actual_cannot_evaluate = sum(1 for o in outcomes if o.actual_verdict == "cannot_evaluate")
             fc = sum(1 for o in outcomes if o.actual_verdict == "non_compliant" and o.predicted_verdict == "compliant")
             fa = sum(1 for o in outcomes if o.actual_verdict == "compliant" and o.predicted_verdict == "non_compliant")
-            oa = sum(1 for o in outcomes if o.actual_verdict != "cannot_evaluate" and o.predicted_verdict == "cannot_evaluate")
+            oa = sum(
+                1
+                for o in outcomes
+                if o.actual_verdict != "cannot_evaluate" and o.predicted_verdict == "cannot_evaluate"
+            )
             # predicted_verdict None (unparseable) is its own category below,
             # never false confidence: a response the parser couldn't read did
             # not confidently assert a wrong verdict.

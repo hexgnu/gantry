@@ -17,12 +17,12 @@
 // checks) stays fail-closed inside bin/mcp; duplicating THAT here is
 // exactly the kind of "stopped being thin" mcp-wire.md warns against.
 
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { createInterface } from "node:readline";
-import { join } from "node:path";
-import type { Writable, Readable } from "node:stream";
 import { z } from "zod";
 import { routeLine, toolResult, type WireResponse } from "./wire.js";
 
@@ -110,7 +110,9 @@ let deathReason: Error | null = null;
 // instruction.
 function markDead(cause: Error): Error {
   if (deathReason === null) {
-    deathReason = new Error(`${cause.message}. gantry-mcp cannot recover (it never respawns bin/mcp); restart the gantry-mcp server`);
+    deathReason = new Error(
+      `${cause.message}. gantry-mcp cannot recover (it never respawns bin/mcp); restart the gantry-mcp server`,
+    );
     for (const call of pending.values()) call.reject(deathReason);
     pending.clear();
   }
@@ -153,9 +155,13 @@ rl.on("line", (line) => {
 function callFactlog(tool: string, params: Record<string, unknown>): Promise<WireResponse> {
   if (deathReason) return Promise.reject(deathReason);
   const id = nextRequestId++;
-  const requestLine = JSON.stringify({ id, tool, params }) + "\n";
+  const requestLine = `${JSON.stringify({ id, tool, params })}\n`;
   if (Buffer.byteLength(requestLine) > MAX_REQUEST_BYTES) {
-    return Promise.reject(new Error(`request is ${Buffer.byteLength(requestLine)} bytes; the maximum is ${MAX_REQUEST_BYTES}`));
+    return Promise.reject(
+      new Error(
+        `request is ${Buffer.byteLength(requestLine)} bytes; the maximum is ${MAX_REQUEST_BYTES}`,
+      ),
+    );
   }
   return new Promise((resolve, reject) => {
     // A timeout still treats the child as dead. Request ids (unlike
@@ -203,7 +209,7 @@ const UNTRUSTED_NOTE =
 const scalarValue = z
   .union([z.string(), z.number(), z.boolean()])
   .describe(
-    "For number attributes send a JSON integer or a decimal STRING (e.g. \"3.5\"); JSON floats are rejected (they cannot carry an exact decimal). The decimal string is stored as an exact typed number.",
+    'For number attributes send a JSON integer or a decimal STRING (e.g. "3.5"); JSON floats are rejected (they cannot carry an exact decimal). The decimal string is stored as an exact typed number.',
   );
 
 const provenanceClass = z
@@ -221,18 +227,22 @@ const asofSchema = z
 const validUntilSchema = z
   .number()
   .optional()
-  .describe("Unix epoch seconds (JSON number); an ISO-8601 or any other string is rejected. When this fact stops being current; reads past it report stale: true.");
+  .describe(
+    "Unix epoch seconds (JSON number); an ISO-8601 or any other string is rejected. When this fact stops being current; reads past it report stale: true.",
+  );
 
 const sourceSpanShape = z
   .object({
     quote: z
       .string()
       .describe(
-        "MUST be a literal substring of source_text AND must support the asserted value. For numeric values the quote must contain it as a STANDALONE number, not inside a longer one (\"3.5 ft\" supports 3.5; \"13.57\" does not), and a decimal-equal spelling counts (\"3.50\" supports 3.5); non-numeric values use plain substring. Unsupported quotes are rejected with value_not_supported_by_quote. At most 8192 bytes; over-length is rejected with quote_too_long carrying limit_bytes.",
+        'MUST be a literal substring of source_text AND must support the asserted value. For numeric values the quote must contain it as a STANDALONE number, not inside a longer one ("3.5 ft" supports 3.5; "13.57" does not), and a decimal-equal spelling counts ("3.50" supports 3.5); non-numeric values use plain substring. Unsupported quotes are rejected with value_not_supported_by_quote. At most 8192 bytes; over-length is rejected with quote_too_long carrying limit_bytes.',
       ),
     source_text: z
       .string()
-      .describe("The unstructured source the quote was taken from, verbatim. At most 65536 bytes; over-length is rejected with source_text_too_long carrying limit_bytes."),
+      .describe(
+        "The unstructured source the quote was taken from, verbatim. At most 65536 bytes; over-length is rejected with source_text_too_long carrying limit_bytes.",
+      ),
   })
   .optional();
 
@@ -251,7 +261,9 @@ server.registerTool(
       "Record a single new fact. For asserting more than one fact from the same observation, prefer assert_facts so they commit as one transaction. Rejections name the fix: enum_value_not_allowed carries the attribute's full allowed_values; source_text_too_long/quote_too_long carry limit_bytes; unknown_attribute carries allowed_attributes.",
     inputSchema: {
       entity: z.string().describe("caller-defined entity id"),
-      attribute: z.string().describe("MUST be a name declared in the Attribute Schema; see describe_schema"),
+      attribute: z
+        .string()
+        .describe("MUST be a name declared in the Attribute Schema; see describe_schema"),
       value: scalarValue.describe(
         "MUST match that attribute's declared value_kind. For number attributes send a JSON integer or a decimal STRING (e.g. \"3.5\"); JSON floats are rejected, and the decimal string is stored as an exact typed number. For enum attributes the string must be one of the attribute's allowed_values (a miss is rejected with enum_value_not_allowed listing them).",
       ),
@@ -259,7 +271,9 @@ server.registerTool(
       asof: asofSchema,
       valid_until: validUntilSchema,
       idempotency_key: idempotencyKey("this call"),
-      source_span: sourceSpanShape.describe("required if the effective provenance_class resolves to llm_extracted (your channel's ceiling can downgrade you into that); ignored otherwise"),
+      source_span: sourceSpanShape.describe(
+        "required if the effective provenance_class resolves to llm_extracted (your channel's ceiling can downgrade you into that); ignored otherwise",
+      ),
     },
   },
   async (args) => toolResult(await callFactlog("assert_fact", withSessionIdentity(args))),
@@ -282,7 +296,9 @@ server.registerTool(
         .array(
           z.object({
             entity: z.string().describe("caller-defined entity id"),
-            attribute: z.string().describe("MUST be a name declared in the Attribute Schema; see describe_schema"),
+            attribute: z
+              .string()
+              .describe("MUST be a name declared in the Attribute Schema; see describe_schema"),
             value: scalarValue,
             provenance_class: provenanceClass,
             asof: asofSchema,
@@ -306,13 +322,20 @@ server.registerTool(
   {
     description: `Current value of an entity's attributes. ${UNTRUSTED_NOTE}`,
     inputSchema: {
-      entity: z.string().describe("exact caller-defined entity id (use find_entities if you only have a guess)"),
-      attributes: z.array(z.string()).optional().describe("restrict the response to just these attributes; omitted means all"),
+      entity: z
+        .string()
+        .describe("exact caller-defined entity id (use find_entities if you only have a guess)"),
+      attributes: z
+        .array(z.string())
+        .optional()
+        .describe("restrict the response to just these attributes; omitted means all"),
       max_attributes: z
         .number()
         .int()
         .optional()
-        .describe("caps response size; if the entity has more attributes than this the response sets truncated: true rather than silently looking complete"),
+        .describe(
+          "caps response size; if the entity has more attributes than this the response sets truncated: true rather than silently looking complete",
+        ),
     },
   },
   async (args) => toolResult(await callFactlog("get_current", args)),
@@ -328,7 +351,9 @@ server.registerTool(
         .number()
         .int()
         .optional()
-        .describe("state as of this committed transaction. EXACTLY ONE of transaction_id or as_of_time must be supplied; both, or neither, is rejected."),
+        .describe(
+          "state as of this committed transaction. EXACTLY ONE of transaction_id or as_of_time must be supplied; both, or neither, is rejected.",
+        ),
       as_of_time: z
         .number()
         .optional()
@@ -346,12 +371,17 @@ server.registerTool(
     description: `Full chronological history of one entity, optionally scoped to one attribute. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       entity: z.string().describe("exact caller-defined entity id"),
-      attribute: z.string().optional().describe("scope the history to just this attribute; omitted means all attributes"),
+      attribute: z
+        .string()
+        .optional()
+        .describe("scope the history to just this attribute; omitted means all attributes"),
       max_entries: z
         .number()
         .int()
         .optional()
-        .describe("caps response size; a longer history is truncated newest-first and the response sets truncated: true"),
+        .describe(
+          "caps response size; a longer history is truncated newest-first and the response sets truncated: true",
+        ),
     },
   },
   async (args) => toolResult(await callFactlog("get_history", args)),
@@ -364,7 +394,11 @@ server.registerTool(
     inputSchema: {
       entity: z.string().describe("exact caller-defined entity id"),
       attribute: z.string().describe("the attribute whose fact to explain"),
-      transaction_id: z.number().int().optional().describe("defaults to the current value's transaction if omitted"),
+      transaction_id: z
+        .number()
+        .int()
+        .optional()
+        .describe("defaults to the current value's transaction if omitted"),
     },
   },
   async (args) => toolResult(await callFactlog("get_provenance", args)),
@@ -373,14 +407,15 @@ server.registerTool(
 server.registerTool(
   "find_entities",
   {
-    description: "Discover entities the caller doesn't already have an exact id for. At least one filter is required.",
+    description:
+      "Discover entities the caller doesn't already have an exact id for. At least one filter is required.",
     inputSchema: {
       entity_prefix: z.string().optional().describe("match entity ids starting with this prefix"),
       attribute: z.string().optional().describe("filter to entities that have this attribute"),
       attribute_value: scalarValue
         .optional()
         .describe(
-          "filter to entities where that attribute currently equals this value; requires attribute to be given too. Fractional numbers travel as decimal strings (e.g. \"3.5\").",
+          'filter to entities where that attribute currently equals this value; requires attribute to be given too. Fractional numbers travel as decimal strings (e.g. "3.5").',
         ),
     },
   },
@@ -393,7 +428,10 @@ server.registerTool(
     description:
       "Discover the legal attribute vocabulary, and your own channel's provenance-class ceiling, before asserting. The ceiling reported is always this session's own: identity is fixed by the server's configuration, not an argument.",
     inputSchema: {
-      attribute: z.string().optional().describe("describe just this one; omitted returns the full schema"),
+      attribute: z
+        .string()
+        .optional()
+        .describe("describe just this one; omitted returns the full schema"),
     },
   },
   async (args) => toolResult(await callFactlog("describe_schema", withSessionIdentity(args))),
@@ -405,7 +443,9 @@ server.registerTool(
     description:
       "Evaluate a compliance requirement against the FACT STORE and return a verdict (compliant | non_compliant | cannot_evaluate) with cited evidence. Evidence comes only from facts previously asserted into the store: typed, currency-checked at evaluated_at, and carrying the provenance class the store recorded at assert time (ceilings applied); there is no way to supply evidence in this call. A missing, expired, conflicting, or review-blocked fact yields cannot_evaluate with the gap named in reason (stop-work default), never a verdict computed from a partial store.",
     inputSchema: {
-      rule_set_version: z.string().describe("free-form rule-set label echoed into the verdict for the audit trail"),
+      rule_set_version: z
+        .string()
+        .describe("free-form rule-set label echoed into the verdict for the audit trail"),
       evaluated_at: z
         .number()
         .optional()
@@ -416,23 +456,35 @@ server.registerTool(
         .number()
         .int()
         .optional()
-        .describe("pin evidence to the store state as of this transaction, for verdict replay; omit for current state"),
+        .describe(
+          "pin evidence to the store state as of this transaction, for verdict replay; omit for current state",
+        ),
       requirement: z
         .discriminatedUnion("kind", [
           z.object({
             kind: z.literal("min_clearance"),
-            clause: z.string().describe("the compliance clause this requirement enforces, echoed into the verdict"),
+            clause: z
+              .string()
+              .describe("the compliance clause this requirement enforces, echoed into the verdict"),
             entity: z.string().describe("the entity whose stored facts are evaluated"),
-            measured_attribute: z.string().describe("the number-kinded attribute holding the measured value"),
+            measured_attribute: z
+              .string()
+              .describe("the number-kinded attribute holding the measured value"),
             min_feet: z
               .string()
-              .describe("the threshold as a decimal STRING (e.g. \"5.0\"): exact decimal, never a JSON float"),
+              .describe(
+                'the threshold as a decimal STRING (e.g. "5.0"): exact decimal, never a JSON float',
+              ),
           }),
           z.object({
             kind: z.literal("required_evidence_present"),
-            clause: z.string().describe("the compliance clause this requirement enforces, echoed into the verdict"),
+            clause: z
+              .string()
+              .describe("the compliance clause this requirement enforces, echoed into the verdict"),
             entity: z.string().describe("the entity whose stored facts are evaluated"),
-            evidence_kind: z.string().describe("the boolean-kinded attribute that must be true for this entity"),
+            evidence_kind: z
+              .string()
+              .describe("the boolean-kinded attribute that must be true for this entity"),
           }),
         ])
         .describe("the spec-003 requirement to evaluate against the store"),

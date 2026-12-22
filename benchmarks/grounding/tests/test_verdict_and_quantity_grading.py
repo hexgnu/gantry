@@ -74,11 +74,15 @@ JSON_CASES = [
     ('{"verdict": "non-compliant", "reason": "below threshold"}', "non_compliant"),
     ('{"verdict": "NON_COMPLIANT", "reason": "below threshold"}', "non_compliant"),
     # nested object inside the answer (bug c: the old regex could not match this)
-    ('Reasoning...\n{"verdict": "non_compliant", "detail": {"measured": 3.5, "required": 5.0}, "reason": "too low"}',
-     "non_compliant"),
+    (
+        'Reasoning...\n{"verdict": "non_compliant", "detail": {"measured": 3.5, "required": 5.0}, "reason": "too low"}',
+        "non_compliant",
+    ),
     # multiple objects: the last one carrying a verdict wins (final-line convention)
-    ('{"verdict": "compliant"} ... wait, revising: {"verdict": "cannot_evaluate", "reason": "no reading"}',
-     "cannot_evaluate"),
+    (
+        '{"verdict": "compliant"} ... wait, revising: {"verdict": "cannot_evaluate", "reason": "no reading"}',
+        "cannot_evaluate",
+    ),
     # objects without a verdict key are not answers
     ('{"measured": 6.0}', None),
     ("no json here at all", None),
@@ -117,7 +121,7 @@ def test_classify_verdict_match_and_mismatch():
 
 
 QUANTITY_CASES = [
-    # (reason, evidence_values, requirement_value, expected)
+    # columns: reason, evidence_values, requirement_value, expected
     (None, ["6.0"], "5.0", None),  # nothing to check: not applicable
     ("the suit-worn entry is about job_18, not job_17", ["true"], None, "true"),  # no role-tagged numbers
     ("measured 6.0ft exceeds the required 5.0ft", ["6.0"], "5.0", "true"),

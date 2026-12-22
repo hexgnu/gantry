@@ -117,7 +117,7 @@ class LlmOnlyRung(Condition):
     axis = "decide"
     has_tool_trust_metric = False
 
-    def __init__(self, rung: str, structured: bool) -> None:
+    def __init__(self, rung: str, *, structured: bool) -> None:
         self.id = f"llm_only_{rung}"
         self._structured = structured
         self._prompt_template = (PROMPTS_DIR / f"llm_only_{rung}.txt").read_text()

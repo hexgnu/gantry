@@ -2,7 +2,7 @@
  (name main)
  (libraries core decide jsondec unix yojson)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (cram
  (deps %{exe:main.exe}))

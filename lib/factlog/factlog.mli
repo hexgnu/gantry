@@ -10,7 +10,8 @@ type value_kind = Str_kind | Num_kind | Bool_kind | Enum_kind
 type attribute_schema_entry = {
   attribute : string;
   value_kind : value_kind;
-  allowed_values : string list option; (* required (Some) iff value_kind = Enum_kind *)
+  allowed_values : string list option;
+      (* required (Some) iff value_kind = Enum_kind *)
   unit_ : string option;
   max_provenance_class : Core.provenance_class option;
 }
@@ -22,7 +23,7 @@ type config = {
   schema_version : string;
   attributes : attribute_schema_entry list;
   caller_channels : (string * Core.provenance_class) list;
-  (* caller_identity -> max_provenance_class *)
+      (* caller_identity -> max_provenance_class *)
 }
 
 type t
@@ -76,7 +77,7 @@ type assert_input = {
   asof : float option;
   valid_until : float option;
   quote : string option;
-  (* [quote] is per-fact; [source_text] is shared across the whole call
+      (* [quote] is per-fact; [source_text] is shared across the whole call
      (assert_fact passes a single-element batch, so the two tools never
      diverge in shape: mcp-tools.md's assert_facts already shares one
      source_text across facts[], and assert_fact's own source_span is
@@ -99,13 +100,22 @@ type assert_error =
      allowed_values", not "change the value's shape". [given] is the
      rejected string, echoed so the error body is self-contained. *)
   | Enum_value_not_allowed of { given : string; allowed_values : string list }
-  | Missing_source_span of { declared : Core.provenance_class; effective : Core.provenance_class }
-  | Quote_not_in_source of { declared : Core.provenance_class; effective : Core.provenance_class }
+  | Missing_source_span of {
+      declared : Core.provenance_class;
+      effective : Core.provenance_class;
+    }
+  | Quote_not_in_source of {
+      declared : Core.provenance_class;
+      effective : Core.provenance_class;
+    }
   (* For Num-kinded values the quote must contain a STANDALONE numeric
      token decimal-equal to the value (not flanked by digits, letters,
      or a decimal point), so "3.5 ft"/"3.50 ft" support 3.5 but
      "13.57"/"a3.5b" do not. Bool/Enum values use plain substring. *)
-  | Value_not_supported_by_quote of { declared : Core.provenance_class; effective : Core.provenance_class }
+  | Value_not_supported_by_quote of {
+      declared : Core.provenance_class;
+      effective : Core.provenance_class;
+    }
   | Quote_too_long of length_violation
   (* Fired only when BOTH ends of the validity window were given and the
      window is empty/inverted. [asof] alone is deliberately NOT bounded
@@ -120,9 +130,17 @@ type assert_error =
      and [other_index] names the earlier one. *)
   | Duplicate_in_batch of { other_index : int }
 
-type asserted_fact = { af_entity : string; af_attribute : string; af_effective_provenance_class : Core.provenance_class }
+type asserted_fact = {
+  af_entity : string;
+  af_attribute : string;
+  af_effective_provenance_class : Core.provenance_class;
+}
 
-type assert_ok = { transaction_id : int; timestamp : float; facts : asserted_fact list }
+type assert_ok = {
+  transaction_id : int;
+  timestamp : float;
+  facts : asserted_fact list;
+}
 
 (* Idempotency semantics (both assert functions): the key is scoped to
    (caller_identity, idempotency_key) and covers one exact raw payload
@@ -199,9 +217,17 @@ type current_state = {
    the future). [max_attributes] omitted means [default_max_attributes],
    not unbounded. *)
 val get_current :
-  t -> entity:string -> attributes:string list option -> max_attributes:int option -> now:float -> current_state
+  t ->
+  entity:string ->
+  attributes:string list option ->
+  max_attributes:int option ->
+  now:float ->
+  current_state
 
-type as_of_error = [ `Both_or_neither_time_and_transaction | `Transaction_out_of_range | `Time_in_future ]
+type as_of_error =
+  [ `Both_or_neither_time_and_transaction
+  | `Transaction_out_of_range
+  | `Time_in_future ]
 
 val get_as_of :
   t ->
@@ -224,9 +250,17 @@ type history_entry = {
 
 (* [max_entries] omitted means [default_max_entries], not unbounded. *)
 val get_history :
-  t -> entity:string -> attribute:string option -> max_entries:int option -> history_entry list * bool (* truncated *)
+  t ->
+  entity:string ->
+  attribute:string option ->
+  max_entries:int option ->
+  history_entry list * bool (* truncated *)
 
-type provenance_fact = { p_value : Core.value; p_transaction_id : int; p_provenance_class : Core.provenance_class }
+type provenance_fact = {
+  p_value : Core.value;
+  p_transaction_id : int;
+  p_provenance_class : Core.provenance_class;
+}
 
 (* The query-view record get_provenance returns (sibling of [fact_view];
    named _view so it cannot be confused with Core.provenance, the
@@ -247,7 +281,12 @@ type provenance_view = {
   superseded_by : provenance_fact option;
 }
 
-val get_provenance : t -> entity:string -> attribute:string -> transaction_id:int option -> provenance_view option
+val get_provenance :
+  t ->
+  entity:string ->
+  attribute:string ->
+  transaction_id:int option ->
+  provenance_view option
 
 val find_entities :
   t ->
@@ -266,7 +305,10 @@ type schema_view_entry = {
 }
 
 val describe_schema :
-  t -> attribute:string option -> caller_identity:string -> schema_view_entry list * string * Core.provenance_class option
+  t ->
+  attribute:string option ->
+  caller_identity:string ->
+  schema_view_entry list * string * Core.provenance_class option
 (* (entries, schema_version, caller_channel_max_provenance_class) *)
 
 (* Read-side grounding bridge: the stored row (with its
@@ -281,19 +323,18 @@ type gap =
   | Gap_stale of { valid_until : float }
       (** latest fact's validity window closed before [at] *)
   | Gap_not_yet_effective of { asof : float }
-      (** latest fact is forward-dated: its asof is after [at], so it is
-          not yet evidence, stop-work *)
+      (** latest fact is forward-dated: its asof is after [at], so it is not yet
+          evidence, stop-work *)
   | Gap_conflicting of { transaction_id : int; values : Core.value list }
-      (** the winning transaction committed 2+ distinct values for this
-          key. Defensive (assert_facts rejects same-key
-          batches): reachable only from logs written before that rule. *)
+      (** the winning transaction committed 2+ distinct values for this key.
+          Defensive (assert_facts rejects same-key batches): reachable only from
+          logs written before that rule. *)
   | Gap_ungroundable of { reason : string }
-      (** stored row Core.ground rejects (only an empty Str value);
-          treated as "stuck pending review": stop-work. Defensive
-          (assert rejects Str ""): reachable only from logs written
-          before that rule. Unparseable stored values are unrepresentable
-          here: replay refuses the whole log on one, and live commits
-          store an already-typed value. *)
+      (** stored row Core.ground rejects (only an empty Str value); treated as
+          "stuck pending review": stop-work. Defensive (assert rejects Str ""):
+          reachable only from logs written before that rule. Unparseable stored
+          values are unrepresentable here: replay refuses the whole log on one,
+          and live commits store an already-typed value. *)
 
 type cited_fact = {
   cf_fact : Core.current_fact;  (** checked_at = [at], by construction *)
@@ -306,15 +347,19 @@ type cited_fact = {
 val latest_transaction_id : t -> int
 
 val evidence_for :
-  ?as_of_transaction:int -> t -> entity:string -> attribute:string -> at:float -> (cited_fact list, gap) result
-(** [Ok] is non-empty (exactly one element today); absent is [Gap_absent],
-    never [Ok []].
+  ?as_of_transaction:int ->
+  t ->
+  entity:string ->
+  attribute:string ->
+  at:float ->
+  (cited_fact list, gap) result
+(** [Ok] is non-empty (exactly one element today); absent is [Gap_absent], never
+    [Ok []].
 
-    [?as_of_transaction] pins the lookup to the store state as of that
-    committed transaction (the same max_tx bound get_as_of uses):
-    supersession-aware, so a pin mid-chain returns the value current AT
-    that transaction with its provenance. Default is head. Callers
-    validate the pin against [latest_transaction_id] (an over-head pin
-    here just behaves like head), mirroring get_as_of's
-    [`Transaction_out_of_range]. Independent of [at]: the pin decides
-    WHICH facts exist, [at] decides WHEN currency is judged. *)
+    [?as_of_transaction] pins the lookup to the store state as of that committed
+    transaction (the same max_tx bound get_as_of uses): supersession-aware, so a
+    pin mid-chain returns the value current AT that transaction with its
+    provenance. Default is head. Callers validate the pin against
+    [latest_transaction_id] (an over-head pin here just behaves like head),
+    mirroring get_as_of's [`Transaction_out_of_range]. Independent of [at]: the
+    pin decides WHICH facts exist, [at] decides WHEN currency is judged. *)

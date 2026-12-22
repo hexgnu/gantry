@@ -26,14 +26,21 @@ let fail (e : decode_error) =
   exit 1
 
 let () =
-  if Array.length Sys.argv > 1 && (Sys.argv.(1) = "--help" || Sys.argv.(1) = "-h") then (
-    print_endline "usage: bin/decide  (reads one JSON evaluation request on stdin, writes the verdict JSON to stdout)";
-    print_endline "contract: specs/003-telecom-field-compliance/contracts/decide-cli-contract.md";
+  if
+    Array.length Sys.argv > 1 && (Sys.argv.(1) = "--help" || Sys.argv.(1) = "-h")
+  then (
+    print_endline
+      "usage: bin/decide  (reads one JSON evaluation request on stdin, writes \
+       the verdict JSON to stdout)";
+    print_endline
+      "contract: \
+       specs/003-telecom-field-compliance/contracts/decide-cli-contract.md";
     exit 0);
   let raw = In_channel.input_all stdin in
   let now = Unix.gettimeofday () in
   match Yojson.Safe.from_string raw with
-  | exception Yojson.Json_error msg -> fail (decode_error "decode_failure" ~message:msg)
+  | exception Yojson.Json_error msg ->
+      fail (decode_error "decode_failure" ~message:msg)
   | `Assoc fields -> (
       match optional_timestamp fields "evaluated_at" with
       | Error e -> fail e
@@ -43,7 +50,10 @@ let () =
           | Error e -> fail e
           | Ok rule_set_version -> (
               match field fields "requirement" with
-              | None -> fail (decode_error "missing_field" ~message:"requirement is required")
+              | None ->
+                  fail
+                    (decode_error "missing_field"
+                       ~message:"requirement is required")
               | Some requirement_json -> (
                   match Wire.requirement_of_json requirement_json with
                   | Error e -> fail e
@@ -58,18 +68,41 @@ let () =
                          `"evidence": []`. *)
                       match field fields "evidence" with
                       | Some (`List items) ->
-                          let results = List.map (Wire.fact_of_json ~evaluated_at) items in
+                          let results =
+                            List.map (Wire.fact_of_json ~evaluated_at) items
+                          in
                           let evidence =
-                            List.filter_map (function Wire.Fact_ok f -> Some f | Wire.Fact_dropped _ -> None) results
+                            List.filter_map
+                              (function
+                                | Wire.Fact_ok f -> Some f
+                                | Wire.Fact_dropped _ -> None)
+                              results
                           in
                           let dropped =
-                            List.filter_map (function Wire.Fact_dropped d -> Some d | Wire.Fact_ok _ -> None) results
+                            List.filter_map
+                              (function
+                                | Wire.Fact_dropped d -> Some d
+                                | Wire.Fact_ok _ -> None)
+                              results
                           in
                           let verdict =
-                            Gate.evaluate_gated ~rule_set_version ~evaluated_at requirement ~evidence ~dropped
+                            Gate.evaluate_gated ~rule_set_version ~evaluated_at
+                              requirement ~evidence ~dropped
                           in
-                          print_string (Yojson.Safe.to_string (Wire.verdict_to_json verdict ~dropped))
-                      | Some _ -> fail (decode_error "invalid_field" ~message:"evidence must be a JSON array")
+                          print_string
+                            (Yojson.Safe.to_string
+                               (Wire.verdict_to_json verdict ~dropped))
+                      | Some _ ->
+                          fail
+                            (decode_error "invalid_field"
+                               ~message:"evidence must be a JSON array")
                       | None ->
-                          fail (decode_error "missing_field" ~message:"evidence is required (send [] if intentionally empty)"))))))
-  | _ -> fail (decode_error "decode_failure" ~message:"top-level JSON is not an object")
+                          fail
+                            (decode_error "missing_field"
+                               ~message:
+                                 "evidence is required (send [] if \
+                                  intentionally empty)"))))))
+  | _ ->
+      fail
+        (decode_error "decode_failure"
+           ~message:"top-level JSON is not an object")

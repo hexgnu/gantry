@@ -12,21 +12,31 @@ let () =
   match Yojson.Safe.from_string raw with
   | exception Yojson.Json_error msg ->
       Printf.printf "DECODE FAILURE: not strict JSON (%s)\n" msg;
-      Printf.printf "-> routed to human review per ADR-0014, not silently parsed around\n";
+      Printf.printf
+        "-> routed to human review per ADR-0014, not silently parsed around\n";
       Printf.printf "raw output was:\n%s\n" raw
   | `Assoc fields -> (
-      let get k = match List.assoc_opt k fields with Some (`String s) -> s | _ -> "" in
-      let entity = get "entity" and attribute = get "attribute" and value = get "value" in
-      Printf.printf "LLM extracted: entity=%S attribute=%S value=%S\n" entity attribute value;
+      let get k =
+        match List.assoc_opt k fields with Some (`String s) -> s | _ -> ""
+      in
+      let entity = get "entity"
+      and attribute = get "attribute"
+      and value = get "value" in
+      Printf.printf "LLM extracted: entity=%S attribute=%S value=%S\n" entity
+        attribute value;
       if not (List.mem attribute known_attributes) then (
-        Printf.printf "GROUNDING FAILURE: attribute %S is not in the known schema (%s)\n"
+        Printf.printf
+          "GROUNDING FAILURE: attribute %S is not in the known schema (%s)\n"
           attribute
           (String.concat ", " known_attributes);
         Printf.printf
-          "-> routed to human review per ADR-0014: a plausible-sounding attribute name is \
-           still rejected if it's not one the schema actually declares\n")
+          "-> routed to human review per ADR-0014: a plausible-sounding \
+           attribute name is still rejected if it's not one the schema \
+           actually declares\n")
       else
-        let raw_term = Core.raw ~entity ~attribute ~value:(Some (Core.Str value)) in
+        let raw_term =
+          Core.raw ~entity ~attribute ~value:(Some (Core.Str value))
+        in
         let provenance =
           Core.
             {
@@ -35,8 +45,12 @@ let () =
               provenance_class = Llm_extracted;
             }
         in
-        let validity = Core.{ asof = Unix.gettimeofday (); valid_until = None } in
+        let validity =
+          Core.{ asof = Unix.gettimeofday (); valid_until = None }
+        in
         match Core.ground raw_term provenance validity with
-        | Ok fact -> Printf.printf "GROUNDED: %s\n" (Core.describe_grounded fact)
-        | Error (Core.Missing_field f) -> Printf.printf "GROUNDING FAILURE: missing %s\n" f)
+        | Ok fact ->
+            Printf.printf "GROUNDED: %s\n" (Core.describe_grounded fact)
+        | Error (Core.Missing_field f) ->
+            Printf.printf "GROUNDING FAILURE: missing %s\n" f)
   | _ -> Printf.printf "DECODE FAILURE: valid JSON but not an object\n"

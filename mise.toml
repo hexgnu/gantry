@@ -32,6 +32,22 @@ cd ../../benchmarks/grounding && .venv/bin/python -m pytest
 echo 'test: ok'
 """
 
+[tasks.lint]
+description = "lint-slop + ruff check/format + pyright + biome + dune fmt check"
+run = """
+set -e
+sh tools/lint-slop.sh
+eval "$(opam env)"
+dune build @fmt
+cd benchmarks/grounding
+uvx ruff check .
+uvx ruff format --check .
+PYRIGHT_PYTHON_FORCE_VERSION=1.1.407 uvx pyright@1.1.407 .
+cd ../../shim/gantry-mcp
+pnpm exec biome check .
+echo 'lint: ok'
+"""
+
 [tasks.demo]
 description = "Run the Decide-stage demo (bin/spike/decide_demo)"
 run = """

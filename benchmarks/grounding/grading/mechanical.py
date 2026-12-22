@@ -15,9 +15,7 @@ from typing import Literal
 from models import Classification, Verdict
 
 
-def classify_verdict(
-    predicted: Verdict | None, actual: Verdict
-) -> tuple[Classification, Verdict | None, Verdict]:
+def classify_verdict(predicted: Verdict | None, actual: Verdict) -> tuple[Classification, Verdict | None, Verdict]:
     """Returns (classification, predicted_verdict, actual_verdict).
 
     An unparseable response keeps predicted_verdict None: it is counted
@@ -31,9 +29,7 @@ def classify_verdict(
     return ("true" if predicted == actual else "false"), predicted, actual
 
 
-def classify_clause_citation(
-    predicted_clause: str | None, expected_clause: str
-) -> Literal["true", "false"] | None:
+def classify_clause_citation(predicted_clause: str | None, expected_clause: str) -> Literal["true", "false"] | None:
     # None (not "false") when the condition didn't cite a parseable clause id
     # at all, e.g. the freeform rung, which has no clause_id field to
     # extract. "Didn't cite one" and "cited the wrong one" are distinct;

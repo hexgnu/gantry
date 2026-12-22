@@ -31,7 +31,7 @@ def _ok_body() -> dict:
 def test_generate_retries_connection_errors_then_succeeds(monkeypatch):
     calls = []
 
-    def flaky(url, json, timeout):  # noqa: A002, ANN001
+    def flaky(url, json, timeout):
         calls.append(json)
         if len(calls) < 3:
             raise requests.ConnectionError("dropped")
@@ -46,8 +46,7 @@ def test_generate_retries_connection_errors_then_succeeds(monkeypatch):
 
 def test_generate_retries_5xx_but_gives_up_after_max_tries(monkeypatch):
     calls = []
-    monkeypatch.setattr(ollama_client.requests, "post",
-                        lambda url, json, timeout: calls.append(1) or _Resp(503))  # noqa: ARG005
+    monkeypatch.setattr(ollama_client.requests, "post", lambda url, json, timeout: calls.append(1) or _Resp(503))
     monkeypatch.setattr(ollama_client.time, "sleep", lambda s: None)
     with pytest.raises(RuntimeError, match="after 3 tries"):
         ollama_client.generate("m", "p")
@@ -56,8 +55,7 @@ def test_generate_retries_5xx_but_gives_up_after_max_tries(monkeypatch):
 
 def test_generate_does_not_retry_4xx(monkeypatch):
     calls = []
-    monkeypatch.setattr(ollama_client.requests, "post",
-                        lambda url, json, timeout: calls.append(1) or _Resp(404))  # noqa: ARG005
+    monkeypatch.setattr(ollama_client.requests, "post", lambda url, json, timeout: calls.append(1) or _Resp(404))
     with pytest.raises(requests.HTTPError):
         ollama_client.generate("nonexistent-model", "p")
     assert len(calls) == 1, "a bad model name is a harness bug, not a transient to retry"
@@ -66,7 +64,7 @@ def test_generate_does_not_retry_4xx(monkeypatch):
 def test_generate_caps_num_predict(monkeypatch):
     seen = {}
 
-    def capture(url, json, timeout):  # noqa: A002, ANN001
+    def capture(url, json, timeout):
         seen.update(json["options"])
         return _Resp(200, _ok_body())
 
@@ -78,14 +76,26 @@ def test_generate_caps_num_predict(monkeypatch):
 def test_checkpoint_roundtrips_outcomes_keyed_by_condition_scenario(tmp_path):
     path = tmp_path / "checkpoint-decide.jsonl"
     outcome = Outcome(
-        scenario_id="s1", condition_id="c1", raw_response="text", classification="true",
-        grading_method="mechanical", predicted_verdict="compliant", actual_verdict="compliant",
-        reason_classification="grey_true", reason_judge_status="judged",
-        prompt_tokens=10, completion_tokens=5, latency_ms=3,
+        scenario_id="s1",
+        condition_id="c1",
+        raw_response="text",
+        classification="true",
+        grading_method="mechanical",
+        predicted_verdict="compliant",
+        actual_verdict="compliant",
+        reason_classification="grey_true",
+        reason_judge_status="judged",
+        prompt_tokens=10,
+        completion_tokens=5,
+        latency_ms=3,
     )
     append_checkpoint(path, outcome)
-    append_checkpoint(path, Outcome(scenario_id="s2", condition_id="c1", raw_response="",
-                                    classification="false", grading_method="mechanical"))
+    append_checkpoint(
+        path,
+        Outcome(
+            scenario_id="s2", condition_id="c1", raw_response="", classification="false", grading_method="mechanical"
+        ),
+    )
     completed = load_checkpoint(path)
     assert set(completed) == {("c1", "s1"), ("c1", "s2")}
     assert completed[("c1", "s1")] == outcome, "resume must restore the full Outcome, not a lossy subset"

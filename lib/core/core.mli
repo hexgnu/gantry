@@ -12,12 +12,7 @@
 
 type ungrounded
 type grounded
-
-type provenance_class =
-  | Measured
-  | Attested
-  | Derived
-  | Llm_extracted
+type provenance_class = Measured | Attested | Derived | Llm_extracted
 
 type provenance = {
   asserted_by : string;
@@ -25,10 +20,7 @@ type provenance = {
   provenance_class : provenance_class;
 }
 
-type validity = {
-  asof : float;
-  valid_until : float option;
-}
+type validity = { asof : float; valid_until : float option }
 
 (* Exact decimal (value = mantissa * 10^(-scale)) per ADR-0022: never a
    float in replay-sensitive arithmetic. *)
@@ -38,13 +30,9 @@ val decimal_of_string : string -> decimal option
 val decimal_compare : decimal -> decimal -> int
 val string_of_decimal : decimal -> string
 
-type value =
-  | Str of string
-  | Num of decimal
-  | Bool of bool
+type value = Str of string | Num of decimal | Bool of bool
 
 val string_of_value : value -> string
-
 val provenance_class_to_string : provenance_class -> string
 val provenance_class_of_string : string -> provenance_class option
 
@@ -53,16 +41,15 @@ type _ term
 (* [value] is optional: [None] means the caller/decoder had no honest
    value to supply, and [ground] rejects it uniformly for every kind,
    not just an empty string. *)
-val raw : entity:string -> attribute:string -> value:value option -> ungrounded term
+val raw :
+  entity:string -> attribute:string -> value:value option -> ungrounded term
 
 type grounding_failure = Missing_field of string
 
 (* Why a fact is not current at a given time: expired ([Stale_since
    valid_until]) or forward-dated ([Not_yet_effective_until asof]).
    Distinct because their repairs differ: re-measure vs wait. *)
-type not_current =
-  | Stale_since of float
-  | Not_yet_effective_until of float
+type not_current = Stale_since of float | Not_yet_effective_until of float
 
 (* A grounded fact together with the one timestamp it was verified
    current at. Abstract: [is_current] is the only constructor, so a
@@ -71,17 +58,17 @@ type not_current =
 type current_fact
 
 val ground :
-  ungrounded term -> provenance -> validity -> (grounded term, grounding_failure) result
+  ungrounded term ->
+  provenance ->
+  validity ->
+  (grounded term, grounding_failure) result
 
 (* Inclusive on both ends: asof = at is effective, valid_until = at is
    still current. *)
 val is_current : grounded term -> float -> (current_fact, not_current) result
-
 val current_fact_term : current_fact -> grounded term
 val current_fact_checked_at : current_fact -> float
-
 val describe_grounded : grounded term -> string
-
 val fact_entity : grounded term -> string
 val fact_attribute : grounded term -> string
 val fact_value : grounded term -> value

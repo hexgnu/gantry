@@ -6,7 +6,19 @@
 
 (* 10^0 .. 10^9: scale is capped at 9 by Core.decimal_of_string, so a
    fractional remainder is < 10^9 and every product below stays exact. *)
-let pow10 = [| 1; 10; 100; 1_000; 10_000; 100_000; 1_000_000; 10_000_000; 100_000_000; 1_000_000_000 |]
+let pow10 =
+  [|
+    1;
+    10;
+    100;
+    1_000;
+    10_000;
+    100_000;
+    1_000_000;
+    10_000_000;
+    100_000_000;
+    1_000_000_000;
+  |]
 
 (* value = m * 10^(-s), floor-divided into (whole, frac) with
    0 <= frac < 10^s. Computed from truncating div/mod and adjusted,
@@ -34,8 +46,14 @@ let reference_compare (ma, sa) (mb, sb) : int =
 let decimal_string (m : int) (s : int) : string =
   let str = string_of_int m in
   let sign = if m < 0 then "-" else "" in
-  let digits = if m < 0 then String.sub str 1 (String.length str - 1) else str in
-  let digits = if String.length digits <= s then String.make (s - String.length digits + 1) '0' ^ digits else digits in
+  let digits =
+    if m < 0 then String.sub str 1 (String.length str - 1) else str
+  in
+  let digits =
+    if String.length digits <= s then
+      String.make (s - String.length digits + 1) '0' ^ digits
+    else digits
+  in
   if s = 0 then sign ^ digits
   else
     let cut = String.length digits - s in
@@ -55,33 +73,47 @@ let mantissa_gen =
 let repr_gen = QCheck.Gen.(pair mantissa_gen (int_range 0 9))
 
 let repr : (int * int) QCheck.arbitrary =
-  QCheck.make ~print:(fun (m, s) -> Printf.sprintf "%s (m=%d s=%d)" (decimal_string m s) m s) repr_gen
+  QCheck.make
+    ~print:(fun (m, s) ->
+      Printf.sprintf "%s (m=%d s=%d)" (decimal_string m s) m s)
+    repr_gen
 
 let parse_repr (m, s) =
   match Core.decimal_of_string (decimal_string m s) with
   | Some d -> d
-  | None -> failwith (Printf.sprintf "generated decimal %S did not parse" (decimal_string m s))
+  | None ->
+      failwith
+        (Printf.sprintf "generated decimal %S did not parse"
+           (decimal_string m s))
 
 let sign (n : int) : int = compare n 0
 
 let prop_compare_matches_rational_reference =
-  QCheck.Test.make ~name:"decimal_compare agrees with the exact rational reference" ~count:3000
-    (QCheck.pair repr repr)
-    (fun (a, b) ->
-      sign (Core.decimal_compare (parse_repr a) (parse_repr b)) = sign (reference_compare a b))
+  QCheck.Test.make
+    ~name:"decimal_compare agrees with the exact rational reference" ~count:3000
+    (QCheck.pair repr repr) (fun (a, b) ->
+      sign (Core.decimal_compare (parse_repr a) (parse_repr b))
+      = sign (reference_compare a b))
 
 let prop_compare_antisymmetric =
   QCheck.Test.make ~name:"decimal_compare is antisymmetric" ~count:1000
-    (QCheck.pair repr repr)
-    (fun (a, b) -> sign (Core.decimal_compare (parse_repr a) (parse_repr b)) = -sign (Core.decimal_compare (parse_repr b) (parse_repr a)))
+    (QCheck.pair repr repr) (fun (a, b) ->
+      sign (Core.decimal_compare (parse_repr a) (parse_repr b))
+      = -sign (Core.decimal_compare (parse_repr b) (parse_repr a)))
 
 let prop_round_trip =
-  QCheck.Test.make ~name:"decimal_of_string (string_of_decimal d) = Some d" ~count:2000 repr
-    (fun r ->
+  QCheck.Test.make ~name:"decimal_of_string (string_of_decimal d) = Some d"
+    ~count:2000 repr (fun r ->
       let d = parse_repr r in
       Core.decimal_of_string (Core.string_of_decimal d) = Some d)
 
 let () =
-  let suite = [ prop_compare_matches_rational_reference; prop_compare_antisymmetric; prop_round_trip ] in
+  let suite =
+    [
+      prop_compare_matches_rational_reference;
+      prop_compare_antisymmetric;
+      prop_round_trip;
+    ]
+  in
   let errors = QCheck_runner.run_tests ~verbose:true suite in
   if errors > 0 then exit 1

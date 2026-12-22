@@ -2,16 +2,16 @@
  (name test_core_decimal)
  (libraries core testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (test
  (name test_core_decimal_qcheck)
  (libraries core qcheck)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (test
  (name test_core_currency)
  (libraries core testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))

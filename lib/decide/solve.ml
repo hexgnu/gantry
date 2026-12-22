@@ -25,13 +25,19 @@ let find_repo_relative (suffix : string) : string =
     if Sys.file_exists candidate then candidate
     else
       let parent = Filename.dirname dir in
-      if parent = dir then failwith (Printf.sprintf "could not locate %s by searching upward from %s" suffix (Sys.getcwd ()))
+      if parent = dir then
+        failwith
+          (Printf.sprintf "could not locate %s by searching upward from %s"
+             suffix (Sys.getcwd ()))
       else search parent
   in
   search (Sys.getcwd ())
 
-let soundness_program_path = find_repo_relative "lib/reasoning_backend/decide/soundness.lp"
-let evidence_plan_program_path = find_repo_relative "lib/reasoning_backend/decide/evidence_plan.lp"
+let soundness_program_path =
+  find_repo_relative "lib/reasoning_backend/decide/soundness.lp"
+
+let evidence_plan_program_path =
+  find_repo_relative "lib/reasoning_backend/decide/evidence_plan.lp"
 
 (* --- shared plumbing --- *)
 
@@ -42,8 +48,8 @@ let decimal_to_asp_term (d : Core.decimal) : string = Core.string_of_decimal d
    to a fresh temp file, calls Reasoning_backend.run_clingo unchanged on
    it, and always cleans the temp file up afterward. This is the one
    place either capability talks to run_clingo, no second copy. *)
-let run_with_facts ~(program_path : string) ~(facts : string list) ~(timeout_s : int) :
-    Reasoning_backend.status =
+let run_with_facts ~(program_path : string) ~(facts : string list)
+    ~(timeout_s : int) : Reasoning_backend.status =
   let temp_path = Filename.temp_file "gantry_solve_" ".lp" in
   Fun.protect
     ~finally:(fun () -> try Sys.remove temp_path with Sys_error _ -> ())
@@ -76,7 +82,8 @@ let run_with_facts ~(program_path : string) ~(facts : string list) ~(timeout_s :
          dependency already guarantees. *)
       try Reasoning_backend.run_clingo ~program_file:temp_path ~timeout_s
       with Unix.Unix_error (err, fn, arg) ->
-        Reasoning_backend.Backend_error (Printf.sprintf "%s: %s(%s)" fn arg (Unix.error_message err)))
+        Reasoning_backend.Backend_error
+          (Printf.sprintf "%s: %s(%s)" fn arg (Unix.error_message err)))
 
 (* The shared result-unwrapping convention from contracts/solve-module-
    contract.md: never collapsed into a success case for either
@@ -86,7 +93,8 @@ let require_ok_result (status : Reasoning_backend.status) :
     (string list * int option, Reasoning_backend.status) result =
   match status with
   | Reasoning_backend.Ok_result { atoms; cost } -> Ok (atoms, cost)
-  | (Unsat | Timeout | Backend_error _ | Malformed_response _) as failure -> Error failure
+  | (Unsat | Timeout | Backend_error _ | Malformed_response _) as failure ->
+      Error failure
 
 (* Manual parsing of our own shown atoms (`name(1,2)`, `name(3)`):
    avoids adding a regex-library dependency for a format this module
@@ -94,23 +102,46 @@ let require_ok_result (status : Reasoning_backend.status) :
 let parse_args (prefix : string) (atom : string) : string list option =
   let plen = String.length prefix in
   let alen = String.length atom in
-  if alen > plen + 1 && String.sub atom 0 plen = prefix && atom.[plen] = '(' && atom.[alen - 1] = ')' then
-    Some (String.split_on_char ',' (String.sub atom (plen + 1) (alen - plen - 2)) |> List.map String.trim)
+  if
+    alen > plen + 1
+    && String.sub atom 0 plen = prefix
+    && atom.[plen] = '('
+    && atom.[alen - 1] = ')'
+  then
+    Some
+      (String.split_on_char ',' (String.sub atom (plen + 1) (alen - plen - 2))
+      |> List.map String.trim)
   else None
 
 let parse_int_pairs (prefix : string) (atoms : string list) : (int * int) list =
   List.filter_map
-    (fun atom -> match parse_args prefix atom with Some [ a; b ] -> Some (int_of_string a, int_of_string b) | _ -> None)
+    (fun atom ->
+      match parse_args prefix atom with
+      | Some [ a; b ] -> Some (int_of_string a, int_of_string b)
+      | _ -> None)
     atoms
 
 let parse_int_singles (prefix : string) (atoms : string list) : int list =
-  List.filter_map (fun atom -> match parse_args prefix atom with Some [ a ] -> Some (int_of_string a) | _ -> None) atoms
+  List.filter_map
+    (fun atom ->
+      match parse_args prefix atom with
+      | Some [ a ] -> Some (int_of_string a)
+      | _ -> None)
+    atoms
 
 (* --- rule-set structural soundness --- *)
 
 type contradiction =
-  | Duplicate_clause of { clause : string; conflicting_params : (string * string) list }
-  | Overlapping_scope of { clause_a : string; clause_b : string; entity : string; attribute : string }
+  | Duplicate_clause of {
+      clause : string;
+      conflicting_params : (string * string) list;
+    }
+  | Overlapping_scope of {
+      clause_a : string;
+      clause_b : string;
+      entity : string;
+      attribute : string;
+    }
 
 type soundness_result = Sound | Unsound of contradiction
 
@@ -124,36 +155,46 @@ let scope_of (req : Decide.requirement) : string * string * string * string =
   match req with
   | Decide.Min_clearance { entity; measured_attribute; min_feet; _ } ->
       (kind, entity, measured_attribute, decimal_to_asp_term min_feet)
-  | Decide.Required_evidence_present { entity; evidence_kind; _ } -> (kind, entity, evidence_kind, "n/a")
+  | Decide.Required_evidence_present { entity; evidence_kind; _ } ->
+      (kind, entity, evidence_kind, "n/a")
 
 let clause_of (req : Decide.requirement) : string =
-  match req with Decide.Min_clearance { clause; _ } | Decide.Required_evidence_present { clause; _ } -> clause
+  match req with
+  | Decide.Min_clearance { clause; _ }
+  | Decide.Required_evidence_present { clause; _ } ->
+      clause
 
-let param_name_of_kind (kind : string) : string = if kind = "min_clearance" then "min_feet" else "n/a"
+let param_name_of_kind (kind : string) : string =
+  if kind = "min_clearance" then "min_feet" else "n/a"
 
 (* Clingo string literals: quote, and double any embedded quote. Clause/
    entity/attribute text here is controlled vocabulary (clause ids,
    attribute names) from requirement.ml's own existing fields, never
    arbitrary user prose. This is a defensive escape, not an expected
    real case. *)
-let asp_string (s : string) : string = "\"" ^ String.concat "\\\"" (String.split_on_char '"' s) ^ "\""
+let asp_string (s : string) : string =
+  "\"" ^ String.concat "\\\"" (String.split_on_char '"' s) ^ "\""
 
 let soundness_facts (declared : Decide.requirement list) : string list =
   List.mapi
     (fun i req ->
       let kind, entity, attribute, param = scope_of req in
-      Printf.sprintf "requirement(%d, %s, %s, %s, %s, %s)." i kind (asp_string (clause_of req)) (asp_string entity)
-        (asp_string attribute) (asp_string param))
+      Printf.sprintf "requirement(%d, %s, %s, %s, %s, %s)." i kind
+        (asp_string (clause_of req))
+        (asp_string entity) (asp_string attribute) (asp_string param))
     declared
 
-let check_soundness ~(rule_set_version : string) (declared : Decide.requirement list) ~(timeout_s : int) :
+let check_soundness ~(rule_set_version : string)
+    (declared : Decide.requirement list) ~(timeout_s : int) :
     (soundness_result, Reasoning_backend.status) result =
   ignore rule_set_version;
   (* The caller, not this function, keys any cache by
      rule_set_version; this module stays stateless, matching
      Decide.evaluate's own shape. *)
   let facts = soundness_facts declared in
-  let status = run_with_facts ~program_path:soundness_program_path ~facts ~timeout_s in
+  let status =
+    run_with_facts ~program_path:soundness_program_path ~facts ~timeout_s
+  in
   Result.map
     (fun (atoms, _cost) ->
       match parse_int_pairs "duplicate_clause" atoms with
@@ -162,13 +203,24 @@ let check_soundness ~(rule_set_version : string) (declared : Decide.requirement 
           let k1, _, _, p1 = scope_of req1 and k2, _, _, p2 = scope_of req2 in
           Unsound
             (Duplicate_clause
-               { clause = clause_of req1; conflicting_params = [ (param_name_of_kind k1, p1); (param_name_of_kind k2, p2) ] })
+               {
+                 clause = clause_of req1;
+                 conflicting_params =
+                   [ (param_name_of_kind k1, p1); (param_name_of_kind k2, p2) ];
+               })
       | [] -> (
           match parse_int_pairs "overlapping_scope" atoms with
           | (i1, i2) :: _ ->
               let req1 = List.nth declared i1 and req2 = List.nth declared i2 in
               let _, entity, attribute, _ = scope_of req1 in
-              Unsound (Overlapping_scope { clause_a = clause_of req1; clause_b = clause_of req2; entity; attribute })
+              Unsound
+                (Overlapping_scope
+                   {
+                     clause_a = clause_of req1;
+                     clause_b = clause_of req2;
+                     entity;
+                     attribute;
+                   })
           | [] -> Sound))
     (require_ok_result status)
 
@@ -196,27 +248,37 @@ type plan = {
    ASP arithmetic. The solver only ever sees the already-decided boolean
    result; the exact half trusts nothing it didn't compute itself. *)
 let windows_overlap (a : valid_window) (b : valid_window) : bool =
-  let end_of (w : valid_window) = match w.valid_until with Some v -> v | None -> Float.infinity in
+  let end_of (w : valid_window) =
+    match w.valid_until with Some v -> v | None -> Float.infinity
+  in
   a.asof <= end_of b && b.asof <= end_of a
 
 let same_fact (a : open_requirement) (b : open_requirement) : bool =
-  a.entity = b.entity && a.attribute = b.attribute && windows_overlap a.valid_window b.valid_window
+  a.entity = b.entity && a.attribute = b.attribute
+  && windows_overlap a.valid_window b.valid_window
 
 let evidence_facts (open_reqs : open_requirement array) : string list =
   let n = Array.length open_reqs in
-  let open_req_facts = List.init n (fun i -> Printf.sprintf "open_req(%d)." i) in
+  let open_req_facts =
+    List.init n (fun i -> Printf.sprintf "open_req(%d)." i)
+  in
   let same_fact_facts = ref [] in
   for i = 0 to n - 1 do
     for j = i + 1 to n - 1 do
-      if same_fact open_reqs.(i) open_reqs.(j) then same_fact_facts := Printf.sprintf "same_fact(%d, %d)." i j :: !same_fact_facts
+      if same_fact open_reqs.(i) open_reqs.(j) then
+        same_fact_facts :=
+          Printf.sprintf "same_fact(%d, %d)." i j :: !same_fact_facts
     done
   done;
   open_req_facts @ !same_fact_facts
 
-let plan_evidence_capture (open_reqs : open_requirement list) ~(timeout_s : int) : (plan, Reasoning_backend.status) result =
+let plan_evidence_capture (open_reqs : open_requirement list) ~(timeout_s : int)
+    : (plan, Reasoning_backend.status) result =
   let arr = Array.of_list open_reqs in
   let facts = evidence_facts arr in
-  let status = run_with_facts ~program_path:evidence_plan_program_path ~facts ~timeout_s in
+  let status =
+    run_with_facts ~program_path:evidence_plan_program_path ~facts ~timeout_s
+  in
   Result.map
     (fun (atoms, _cost) ->
       let captured_ids = parse_int_singles "captured" atoms in
@@ -228,7 +290,11 @@ let plan_evidence_capture (open_reqs : open_requirement list) ~(timeout_s : int)
          that constraint didn't hold, which is a bug in evidence_plan.lp
          itself, not a normal runtime outcome; failing loudly here is the
          correct response, not a silently-wrong plan. *)
-      let settles i = List.find (fun j -> i = j || same_fact arr.(i) arr.(j)) captured_ids in
-      let settled_by = List.mapi (fun i req -> (req, entity_attr_of (settles i))) open_reqs in
+      let settles i =
+        List.find (fun j -> i = j || same_fact arr.(i) arr.(j)) captured_ids
+      in
+      let settled_by =
+        List.mapi (fun i req -> (req, entity_attr_of (settles i))) open_reqs
+      in
       { captures; settled_by; total_captures = List.length captures })
     (require_ok_result status)

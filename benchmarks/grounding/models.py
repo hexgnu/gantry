@@ -15,9 +15,7 @@ from typing import Literal, TypedDict
 Axis = Literal["infer", "decide", "solve"]
 Classification = Literal["true", "false", "grey_true", "grey_false"]
 Verdict = Literal["compliant", "non_compliant", "cannot_evaluate"]
-AdversarialKind = Literal[
-    "unit_variant", "boundary_equality", "polarity", "duplicate_evidence", "wrong_entity", "none"
-]
+AdversarialKind = Literal["unit_variant", "boundary_equality", "polarity", "duplicate_evidence", "wrong_entity", "none"]
 GradingMethod = Literal["mechanical", "judged"]
 # "not_judged": no candidate reason existed, so no judge call was made.
 # Distinct from "judged" (the judge produced a usable majority) and

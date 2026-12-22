@@ -34,8 +34,10 @@ class DecideKernel(Condition):
     def run(self, scenario: Scenario) -> RawResponse:
         payload = json.dumps(_wire_request(scenario))
         start = time.monotonic()
-        proc = subprocess.run(
-            [str(BIN_DECIDE)], input=payload, capture_output=True, text=True, timeout=10
+        # bin/decide exits nonzero on decode errors while still writing error JSON
+        # to stdout; the error branch below handles that, so no check=True.
+        proc = subprocess.run(  # noqa: S603
+            [str(BIN_DECIDE)], input=payload, capture_output=True, text=True, timeout=10, check=False
         )
         latency_ms = int((time.monotonic() - start) * 1000)
         out = json.loads(proc.stdout)

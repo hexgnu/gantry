@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-import grading.judged as judged
+from grading import judged
 from grading.judged import (
     _parse_vote,
     compute_judge_human_agreement,
@@ -41,8 +41,7 @@ def _fake_generate(texts: list[str]):
     remaining = list(texts)
 
     def fake(model: str, prompt: str, temperature: float = 0.0, seed: int = 0) -> GenerateResult:
-        return GenerateResult(text=remaining.pop(0), prompt_tokens=10, completion_tokens=5,
-                              latency_ms=1, cost_usd=0.0)
+        return GenerateResult(text=remaining.pop(0), prompt_tokens=10, completion_tokens=5, latency_ms=1, cost_usd=0.0)
 
     return fake
 
@@ -77,15 +76,16 @@ def test_parse_vote(text, expected):
 
 # --- judge_explanation_adequacy -------------------------------------------
 
+
 def test_k_below_one_is_an_error():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="judge k must be >= 1"):
         judge_explanation_adequacy(_scenario(), "a reason", k=0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="judge k must be >= 1"):
         judge_explanation_adequacy(_scenario(), "a reason", k=-3)
 
 
 def test_no_candidate_reason_means_no_judge_call(monkeypatch):
-    def explode(*args, **kwargs):  # noqa: ANN002, ANN003
+    def explode(*args, **kwargs):
         raise AssertionError("judge must not be called without a candidate reason")
 
     monkeypatch.setattr(judged, "generate", explode)
@@ -100,8 +100,9 @@ def test_unanimous_and_split_votes(monkeypatch):
     result = judge_explanation_adequacy(_scenario(), "r", k=3)
     assert (result.status, result.classification) == ("judged", "true")
 
-    monkeypatch.setattr(judged, "generate",
-                        _fake_generate(['{"adequate": true}', '{"adequate": true}', '{"adequate": false}']))
+    monkeypatch.setattr(
+        judged, "generate", _fake_generate(['{"adequate": true}', '{"adequate": true}', '{"adequate": false}'])
+    )
     result = judge_explanation_adequacy(_scenario(), "r", k=3)
     assert (result.status, result.classification) == ("judged", "grey_true")
 
@@ -119,16 +120,14 @@ def test_all_unparseable_is_judge_unparseable_not_a_negative_verdict(monkeypatch
 
 
 def test_parseable_tie_is_judge_unparseable(monkeypatch):
-    monkeypatch.setattr(judged, "generate",
-                        _fake_generate(['{"adequate": true}', '{"adequate": false}', "garbage"]))
+    monkeypatch.setattr(judged, "generate", _fake_generate(['{"adequate": true}', '{"adequate": false}', "garbage"]))
     result = judge_explanation_adequacy(_scenario(), "r", k=3)
     assert result.status == "judge_unparseable"
     assert result.classification is None
 
 
 def test_majority_with_one_unparseable_is_grey_not_full_confidence(monkeypatch):
-    monkeypatch.setattr(judged, "generate",
-                        _fake_generate(['{"adequate": true}', '{"adequate": true}', "garbage"]))
+    monkeypatch.setattr(judged, "generate", _fake_generate(['{"adequate": true}', '{"adequate": true}', "garbage"]))
     result = judge_explanation_adequacy(_scenario(), "r", k=3)
     assert (result.status, result.classification) == ("judged", "grey_true")
 
@@ -147,6 +146,7 @@ def test_judge_prompt_never_contains_ground_truth_reason():
 
 # --- calibration -----------------------------------------------------------
 
+
 def test_missing_calibration_file_is_a_hard_error(monkeypatch, tmp_path):
     monkeypatch.setattr(judged, "CALIBRATION_PATH", tmp_path / "nope.json")
     with pytest.raises(FileNotFoundError):
@@ -157,12 +157,12 @@ def test_empty_calibration_is_a_hard_error_never_agreement_one(monkeypatch, tmp_
     empty = tmp_path / "judge_calibration.json"
     empty.write_text(json.dumps({"provenance": "x", "cases": []}))
     monkeypatch.setattr(judged, "CALIBRATION_PATH", empty)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="calibration set is empty"):
         load_judge_calibration_set()
 
 
 def test_empty_calibration_set_agreement_raises():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no judgeable"):
         compute_judge_human_agreement([])
 
 
@@ -189,6 +189,5 @@ def test_agreement_counts_unparseable_as_disagreement(monkeypatch):
     ]
     # r1: unanimous adequate (agrees). r2: all garbage -> judge_unparseable
     # (counts as disagreement). Null case excluded from the denominator.
-    monkeypatch.setattr(judged, "generate",
-                        _fake_generate(['{"adequate": true}'] * 3 + ["garbage"] * 3))
+    monkeypatch.setattr(judged, "generate", _fake_generate(['{"adequate": true}'] * 3 + ["garbage"] * 3))
     assert compute_judge_human_agreement(cases, k=3) == pytest.approx(0.5)

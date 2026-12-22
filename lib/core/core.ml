@@ -5,12 +5,7 @@
 
 type ungrounded
 type grounded
-
-type provenance_class =
-  | Measured
-  | Attested
-  | Derived
-  | Llm_extracted
+type provenance_class = Measured | Attested | Derived | Llm_extracted
 
 type provenance = {
   asserted_by : string;
@@ -18,10 +13,7 @@ type provenance = {
   provenance_class : provenance_class;
 }
 
-type validity = {
-  asof : float;
-  valid_until : float option;
-}
+type validity = { asof : float; valid_until : float option }
 
 (* Exact decimal: value = mantissa * 10^(-scale). ADR-0022 requires
    replay-sensitive arithmetic to use exact sorts (Int/Decimal), never
@@ -54,7 +46,8 @@ let decimal_of_string (s : string) : decimal option =
   let int_part, frac_part =
     match String.index_opt s '.' with
     | None -> (s, "")
-    | Some i -> (String.sub s 0 i, String.sub s (i + 1) (String.length s - i - 1))
+    | Some i ->
+        (String.sub s 0 i, String.sub s (i + 1) (String.length s - i - 1))
   in
   let sign, int_digits =
     if String.length int_part > 0 && int_part.[0] = '-' then
@@ -75,9 +68,12 @@ let decimal_of_string (s : string) : decimal option =
    min_int, where [abs] silently returns a negative number. *)
 let split_magnitude (d : decimal) : string * string =
   let s = string_of_int d.mantissa in
-  let digits = if d.mantissa < 0 then String.sub s 1 (String.length s - 1) else s in
   let digits =
-    if String.length digits <= d.scale then String.make (d.scale - String.length digits + 1) '0' ^ digits
+    if d.mantissa < 0 then String.sub s 1 (String.length s - 1) else s
+  in
+  let digits =
+    if String.length digits <= d.scale then
+      String.make (d.scale - String.length digits + 1) '0' ^ digits
     else digits
   in
   let cut = String.length digits - d.scale in
@@ -111,15 +107,13 @@ let decimal_compare (a : decimal) (b : decimal) : int =
 let string_of_decimal (d : decimal) : string =
   let sign = if d.mantissa < 0 then "-" else "" in
   let int_digits, frac_digits = split_magnitude d in
-  if d.scale = 0 then sign ^ int_digits else Printf.sprintf "%s%s.%s" sign int_digits frac_digits
+  if d.scale = 0 then sign ^ int_digits
+  else Printf.sprintf "%s%s.%s" sign int_digits frac_digits
 
 (* A fact's value, structured per data-model.md: never a bare string
    a caller or a downstream match has to re-parse to find out what kind
    of thing it actually is. *)
-type value =
-  | Str of string
-  | Num of decimal
-  | Bool of bool
+type value = Str of string | Num of decimal | Bool of bool
 
 let string_of_value = function
   | Str s -> s
@@ -147,7 +141,12 @@ let provenance_class_of_string = function
    Bool). Gating only [Str ""] would leave Num/Bool with no "absent"
    representation at all. *)
 type _ term =
-  | Raw : { entity : string; attribute : string; value : value option } -> ungrounded term
+  | Raw : {
+      entity : string;
+      attribute : string;
+      value : value option;
+    }
+      -> ungrounded term
   | Fact : {
       entity : string;
       attribute : string;
@@ -157,19 +156,17 @@ type _ term =
     }
       -> grounded term
 
-let raw ~(entity : string) ~(attribute : string) ~(value : value option) : ungrounded term =
+let raw ~(entity : string) ~(attribute : string) ~(value : value option) :
+    ungrounded term =
   Raw { entity; attribute; value }
 
-type grounding_failure =
-  | Missing_field of string
+type grounding_failure = Missing_field of string
 
 (* Why a fact is not current at a given time. The two failures are
    distinct because their repairs differ: a stale fact needs a fresh
    measurement; a not-yet-effective one (forward-dated asof) needs
    waiting, or a corrected asof. *)
-type not_current =
-  | Stale_since of float
-  | Not_yet_effective_until of float
+type not_current = Stale_since of float | Not_yet_effective_until of float
 
 (* Binds the verified fact to its check-time. The representation is
    hidden in core.mli, so [is_current] below is the only constructor:
@@ -179,8 +176,9 @@ type current_fact = { term : grounded term; checked_at : float }
 
 (* ground : Term[Ungrounded] -> Provenance -> Validity ->
             Result<Term[Grounded], GroundingFailure>   (ADR-0019) *)
-let ground (Raw { entity; attribute; value } : ungrounded term) (provenance : provenance)
-    (validity : validity) : (grounded term, grounding_failure) result =
+let ground (Raw { entity; attribute; value } : ungrounded term)
+    (provenance : provenance) (validity : validity) :
+    (grounded term, grounding_failure) result =
   if entity = "" then Error (Missing_field "entity")
   else if attribute = "" then Error (Missing_field "attribute")
   else
@@ -196,11 +194,12 @@ let ground (Raw { entity; attribute; value } : ungrounded term) (provenance : pr
    effective, consistent with valid_until = at being current. Both ends
    are gated; gating only valid_until would let a forward-dated fact
    serve as current evidence. *)
-let is_current (term : grounded term) (at : float) : (current_fact, not_current) result =
+let is_current (term : grounded term) (at : float) :
+    (current_fact, not_current) result =
   match term with
-  | Fact { validity; _ } ->
+  | Fact { validity; _ } -> (
       if validity.asof > at then Error (Not_yet_effective_until validity.asof)
-      else (
+      else
         match validity.valid_until with
         | Some vu when at > vu -> Error (Stale_since vu)
         | _ -> Ok { term; checked_at = at })

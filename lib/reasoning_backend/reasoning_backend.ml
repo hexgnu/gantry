@@ -69,7 +69,8 @@ let asp_quote (s : string) : string =
   Buffer.contents b
 
 let lower_fact (f : request_fact) : string =
-  Printf.sprintf "gantry_fact(%s,%s,%s,%s)." (asp_quote f.entity) (asp_quote f.attribute)
+  Printf.sprintf "gantry_fact(%s,%s,%s,%s)." (asp_quote f.entity)
+    (asp_quote f.attribute)
     (asp_quote (Core.string_of_value f.value))
     (Core.provenance_class_to_string f.provenance_class)
 
@@ -88,10 +89,14 @@ let fact_to_json (f : request_fact) : Yojson.Safe.t =
        ("entity", `String f.entity);
        ("attribute", `String f.attribute);
        ("value", `String (Core.string_of_value f.value));
-       ("provenance_class", `String (Core.provenance_class_to_string f.provenance_class));
+       ( "provenance_class",
+         `String (Core.provenance_class_to_string f.provenance_class) );
        ("asof", `Float f.asof);
      ]
-    @ match f.valid_until with Some v -> [ ("valid_until", `Float v) ] | None -> [])
+    @
+    match f.valid_until with
+    | Some v -> [ ("valid_until", `Float v) ]
+    | None -> [])
 
 let request_to_json (r : request) : Yojson.Safe.t =
   `Assoc
@@ -121,14 +126,18 @@ let response_to_json (s : status) : Yojson.Safe.t =
          programs (see mli). *)
       `Assoc [ ("status", `String "unsat"); ("unsat_core", `List []) ]
   | Timeout -> `Assoc [ ("status", `String "timeout") ]
-  | Backend_error d -> `Assoc [ ("status", `String "backend_error"); ("diagnostic", `String d) ]
+  | Backend_error d ->
+      `Assoc [ ("status", `String "backend_error"); ("diagnostic", `String d) ]
   | Malformed_response d ->
-      `Assoc [ ("status", `String "malformed_response"); ("diagnostic", `String d) ]
+      `Assoc
+        [ ("status", `String "malformed_response"); ("diagnostic", `String d) ]
 
 (* --- clingo --outf=2 output parsing --- *)
 
 let decode_error_text (e : Jsondec.decode_error) : string =
-  match e.Jsondec.message with Some m -> Printf.sprintf "%s: %s" e.Jsondec.error m | None -> e.Jsondec.error
+  match e.Jsondec.message with
+  | Some m -> Printf.sprintf "%s: %s" e.Jsondec.error m
+  | None -> e.Jsondec.error
 
 let parse_last_witness (fields : (string * Yojson.Safe.t) list) : status =
   match List.assoc_opt "Call" fields with
@@ -139,11 +148,16 @@ let parse_last_witness (fields : (string * Yojson.Safe.t) list) : status =
           | `Assoc w ->
               let atoms =
                 match List.assoc_opt "Value" w with
-                | Some (`List vs) -> List.filter_map (function `String s -> Some s | _ -> None) vs
+                | Some (`List vs) ->
+                    List.filter_map
+                      (function `String s -> Some s | _ -> None)
+                      vs
                 | _ -> []
               in
               let cost =
-                match List.assoc_opt "Costs" w with Some (`List (`Int c :: _)) -> Some c | _ -> None
+                match List.assoc_opt "Costs" w with
+                | Some (`List (`Int c :: _)) -> Some c
+                | _ -> None
               in
               Ok_result { atoms; cost }
           | _ -> Malformed_response "witness not an object")
@@ -165,7 +179,9 @@ let response_of_clingo_json (output : string) : status =
 let clingo_binary () : string =
   (* Empty counts as unset so a test can "unset" via putenv "" (OCaml's
      Unix has no unsetenv). *)
-  match Sys.getenv_opt "GANTRY_CLINGO_PATH" with Some p when p <> "" -> p | _ -> "clingo"
+  match Sys.getenv_opt "GANTRY_CLINGO_PATH" with
+  | Some p when p <> "" -> p
+  | _ -> "clingo"
 
 let rec waitpid_retry (pid : int) : Unix.process_status =
   match Unix.waitpid [] pid with
@@ -175,7 +191,9 @@ let rec waitpid_retry (pid : int) : Unix.process_status =
 let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
   if timeout_ms <= 0 then
     Backend_error
-      (Printf.sprintf "timeout_ms is %d: unbounded waits are not allowed; pass a positive timeout_ms"
+      (Printf.sprintf
+         "timeout_ms is %d: unbounded waits are not allowed; pass a positive \
+          timeout_ms"
          timeout_ms)
   else
     (* No shell: argv reaches execvp directly. stdout and stderr get
@@ -196,11 +214,14 @@ let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
     | exception Unix.Unix_error (err, _, _) ->
         List.iter Unix.close [ out_read; out_write; err_read; err_write ];
         Backend_error
-          (Printf.sprintf "failed to spawn solver binary %S: %s" binary (Unix.error_message err))
+          (Printf.sprintf "failed to spawn solver binary %S: %s" binary
+             (Unix.error_message err))
     | pid -> (
         Unix.close out_write;
         Unix.close err_write;
-        let deadline = Unix.gettimeofday () +. (float_of_int timeout_ms /. 1000.) in
+        let deadline =
+          Unix.gettimeofday () +. (float_of_int timeout_ms /. 1000.)
+        in
         let out_buf = Buffer.create 4096 in
         let err_buf = Buffer.create 1024 in
         let chunk = Bytes.create 65536 in
@@ -215,7 +236,8 @@ let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
             if remaining <= 0. then Error Timeout
             else
               match Unix.select !open_fds [] [] remaining with
-              | exception Unix.Unix_error (Unix.EINTR, _, _) -> read_until_eof ()
+              | exception Unix.Unix_error (Unix.EINTR, _, _) ->
+                  read_until_eof ()
               | [], _, _ -> Error Timeout
               | ready, _, _ ->
                   let over_cap =
@@ -227,14 +249,19 @@ let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
                             open_fds := List.filter (fun f -> f <> fd) !open_fds;
                             false
                         | n ->
-                            Buffer.add_subbytes (if fd = out_read then out_buf else err_buf) chunk 0 n;
-                            Buffer.length out_buf + Buffer.length err_buf > output_cap_bytes)
+                            Buffer.add_subbytes
+                              (if fd = out_read then out_buf else err_buf)
+                              chunk 0 n;
+                            Buffer.length out_buf + Buffer.length err_buf
+                            > output_cap_bytes)
                       ready
                   in
                   if over_cap then
                     Error
                       (Malformed_response
-                         (Printf.sprintf "solver output exceeded the %d-byte cap (output_cap_bytes)"
+                         (Printf.sprintf
+                            "solver output exceeded the %d-byte cap \
+                             (output_cap_bytes)"
                             output_cap_bytes))
                   else read_until_eof ()
         in
@@ -252,14 +279,17 @@ let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
             let output = Buffer.contents out_buf in
             let stderr_text = Buffer.contents err_buf in
             match waitpid_retry pid with
-            | Unix.WEXITED code when code <> 0 && code <> 30 && code <> 10 && code <> 20 ->
+            | Unix.WEXITED code
+              when code <> 0 && code <> 30 && code <> 10 && code <> 20 ->
                 (* clingo's own exit codes (10/20/30 range) encode
                    SAT/UNSAT/OPTIMUM combinations, not failures.
                    Anything else is a real crash; stderr is the
                    diagnostic that explains it, stdout the fallback. *)
                 Backend_error
-                  (Printf.sprintf "exit %d: %s" code (if stderr_text <> "" then stderr_text else output))
-            | Unix.WSIGNALED sg -> Backend_error (Printf.sprintf "killed by signal %d" sg)
+                  (Printf.sprintf "exit %d: %s" code
+                     (if stderr_text <> "" then stderr_text else output))
+            | Unix.WSIGNALED sg ->
+                Backend_error (Printf.sprintf "killed by signal %d" sg)
             | _ -> response_of_clingo_json output))
 
 let run_clingo ~(program_file : string) ~(timeout_s : int) : status =
@@ -269,8 +299,8 @@ let solve (req : request) : status =
   match req.backend with
   | Z3 ->
       Backend_error
-        "z3 adapter not implemented: clingo is the working v1 backend; z3 is enum-reserved (ADR-0023 \
-         implementation status)"
+        "z3 adapter not implemented: clingo is the working v1 backend; z3 is \
+         enum-reserved (ADR-0023 implementation status)"
   | Clingo ->
       (* open_temp_file is mkstemp-shaped: O_CREAT|O_EXCL, 0600, under
          the TMPDIR-respecting temp dir. Always removed afterward. *)

@@ -36,10 +36,23 @@ type fact_row = {
    by every fact extracted from the one observation (mcp-tools.md's
    assert_facts shape), so storing it per fact would multiply a 64KB
    report by the batch size. *)
-type transaction_row = { timestamp : float; caller_identity : string; source_text : string option }
+type transaction_row = {
+  timestamp : float;
+  caller_identity : string;
+  source_text : string option;
+}
 
-type assert_ok = { transaction_id : int; timestamp : float; facts : asserted_fact list }
-and asserted_fact = { af_entity : string; af_attribute : string; af_effective_provenance_class : Core.provenance_class }
+type assert_ok = {
+  transaction_id : int;
+  timestamp : float;
+  facts : asserted_fact list;
+}
+
+and asserted_fact = {
+  af_entity : string;
+  af_attribute : string;
+  af_effective_provenance_class : Core.provenance_class;
+}
 
 (* What an idempotency key protects: one exact raw request payload from
    one caller. [payload_digest] fingerprints the facts exactly as sent
@@ -54,12 +67,14 @@ type idempotency_claim = { key : string; payload_digest : string }
 type idempotency_entry = { cached_ok : assert_ok; claimed_digest : string }
 
 type t = {
-  facts : (string * string, (int * fact_row) list) Hashtbl.t; (* (entity,attribute) -> newest-first *)
+  facts : (string * string, (int * fact_row) list) Hashtbl.t;
+      (* (entity,attribute) -> newest-first *)
   transactions : (int, transaction_row) Hashtbl.t;
   mutable next_tx_id : int;
   schema : (string, attribute_schema_entry) Hashtbl.t;
   channels : (string, Core.provenance_class) Hashtbl.t;
-  idempotency : (string * string, idempotency_entry) Hashtbl.t; (* (caller_identity, key) *)
+  idempotency : (string * string, idempotency_entry) Hashtbl.t;
+      (* (caller_identity, key) *)
   schema_version : string;
   mutable log_oc : out_channel;
   (* entity -> set of attributes ever asserted for it. Maintained by
@@ -118,7 +133,10 @@ let contains_substring ~needle haystack =
     let i = ref 0 in
     while (not !found) && !i <= hlen - nlen do
       let j = ref 0 in
-      while !j < nlen && String.unsafe_get haystack (!i + !j) = String.unsafe_get needle !j do
+      while
+        !j < nlen
+        && String.unsafe_get haystack (!i + !j) = String.unsafe_get needle !j
+      do
         incr j
       done;
       if !j = nlen then found := true else incr i
@@ -144,12 +162,21 @@ let quote_supports_number (wanted : Core.decimal) (quote : string) : bool =
   let len = String.length quote in
   let is_digit c = c >= '0' && c <= '9' in
   let is_letter c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') in
-  let rec digits i = if i < len && is_digit quote.[i] then digits (i + 1) else i in
+  let rec digits i =
+    if i < len && is_digit quote.[i] then digits (i + 1) else i
+  in
   let token_end start =
     let i = digits start in
-    if i < len && quote.[i] = '.' && i + 1 < len && is_digit quote.[i + 1] then digits (i + 1) else i
+    if i < len && quote.[i] = '.' && i + 1 < len && is_digit quote.[i + 1] then
+      digits (i + 1)
+    else i
   in
-  let clean_before i = i = 0 || (let c = quote.[i - 1] in not (is_digit c || is_letter c || c = '.')) in
+  let clean_before i =
+    i = 0
+    ||
+    let c = quote.[i - 1] in
+    not (is_digit c || is_letter c || c = '.')
+  in
   let clean_after i = i >= len || not (is_letter quote.[i]) in
   let token_matches start fin =
     match Core.decimal_of_string (String.sub quote start (fin - start)) with
@@ -167,20 +194,34 @@ let quote_supports_number (wanted : Core.decimal) (quote : string) : bool =
   in
   scan 0
 
-let pc_rank = function Core.Llm_extracted -> 0 | Core.Derived -> 1 | Core.Attested -> 2 | Core.Measured -> 3
+let pc_rank = function
+  | Core.Llm_extracted -> 0
+  | Core.Derived -> 1
+  | Core.Attested -> 2
+  | Core.Measured -> 3
+
 let pc_min a b = if pc_rank a <= pc_rank b then a else b
 
-let value_kind_tag = function Core.Str _ -> "str" | Core.Num _ -> "num" | Core.Bool _ -> "bool"
+let value_kind_tag = function
+  | Core.Str _ -> "str"
+  | Core.Num _ -> "num"
+  | Core.Bool _ -> "bool"
 
 let channel_max (t : t) (caller_identity : string) : Core.provenance_class =
   (* An unregistered channel defaults to the lowest-trust class, per
      data-model.md's Caller Channel, not "no ceiling". *)
-  Option.value (Hashtbl.find_opt t.channels caller_identity) ~default:Core.Llm_extracted
+  Option.value
+    (Hashtbl.find_opt t.channels caller_identity)
+    ~default:Core.Llm_extracted
 
 (* --- log file (de)serialization --- *)
 
 let value_to_json (v : Core.value) : Yojson.Safe.t =
-  `Assoc [ ("kind", `String (value_kind_tag v)); ("v", `String (Core.string_of_value v)) ]
+  `Assoc
+    [
+      ("kind", `String (value_kind_tag v));
+      ("v", `String (Core.string_of_value v));
+    ]
 
 let value_of_json (j : Yojson.Safe.t) : Core.value option =
   match j with
@@ -190,7 +231,11 @@ let value_of_json (j : Yojson.Safe.t) : Core.value option =
           match kind with
           | "str" -> Some (Core.Str v)
           | "num" -> Option.map (fun d -> Core.Num d) (Core.decimal_of_string v)
-          | "bool" -> ( match v with "true" -> Some (Core.Bool true) | "false" -> Some (Core.Bool false) | _ -> None)
+          | "bool" -> (
+              match v with
+              | "true" -> Some (Core.Bool true)
+              | "false" -> Some (Core.Bool false)
+              | _ -> None)
           | _ -> None)
       | _ -> None)
   | _ -> None
@@ -198,15 +243,18 @@ let value_of_json (j : Yojson.Safe.t) : Core.value option =
 (* [quote] is appended only when present: absent on an old line means
    "no quote recorded", so logs written before quote persistence replay
    unchanged. *)
-let fact_row_to_json ((entity, attribute, row) : string * string * fact_row) : Yojson.Safe.t =
+let fact_row_to_json ((entity, attribute, row) : string * string * fact_row) :
+    Yojson.Safe.t =
   `Assoc
     ([
        ("entity", `String entity);
        ("attribute", `String attribute);
        ("value", value_to_json row.value);
-       ("provenance_class", `String (Core.provenance_class_to_string row.provenance_class));
+       ( "provenance_class",
+         `String (Core.provenance_class_to_string row.provenance_class) );
        ("asof", `Float row.asof);
-       ("valid_until", (match row.valid_until with Some v -> `Float v | None -> `Null));
+       ( "valid_until",
+         match row.valid_until with Some v -> `Float v | None -> `Null );
      ]
     @ match row.quote with Some q -> [ ("quote", `String q) ] | None -> [])
 
@@ -214,7 +262,9 @@ let fact_row_to_json ((entity, attribute, row) : string * string * fact_row) : Y
    carried a key: absent fields on an old line simply mean "no key",
    so logs written before this field existed replay unchanged. *)
 let transaction_line_to_json ~(idempotency : idempotency_claim option)
-    ((tx_id, tx, rows) : int * transaction_row * (string * string * fact_row) list) : Yojson.Safe.t =
+    ((tx_id, tx, rows) :
+      int * transaction_row * (string * string * fact_row) list) : Yojson.Safe.t
+    =
   `Assoc
     ([
        (* tx_id is the on-disk field name; never rename it to track the
@@ -225,16 +275,23 @@ let transaction_line_to_json ~(idempotency : idempotency_claim option)
        ("caller_identity", `String tx.caller_identity);
        ("facts", `List (List.map fact_row_to_json rows));
      ]
-    @ (match tx.source_text with Some st -> [ ("source_text", `String st) ] | None -> [])
+    @ (match tx.source_text with
+      | Some st -> [ ("source_text", `String st) ]
+      | None -> [])
     @
     match idempotency with
-    | Some c -> [ ("idempotency_key", `String c.key); ("payload_digest", `String c.payload_digest) ]
+    | Some c ->
+        [
+          ("idempotency_key", `String c.key);
+          ("payload_digest", `String c.payload_digest);
+        ]
     | None -> [])
 
 (* Insert a committed transaction's rows into the in-memory tables,
    used both for a fresh commit and for replaying the log at [open_];
    never re-validates (replay trusts what was already committed). *)
-let apply_transaction (t : t) (tx_id : int) (tx : transaction_row) (rows : (string * string * fact_row) list) : unit =
+let apply_transaction (t : t) (tx_id : int) (tx : transaction_row)
+    (rows : (string * string * fact_row) list) : unit =
   Hashtbl.replace t.transactions tx_id tx;
   List.iter
     (fun (entity, attribute, row) ->
@@ -265,7 +322,9 @@ exception Corrupt_line of string
    can find and fix the offending record. *)
 let parse_and_apply_line (t : t) (line : string) : unit =
   let corrupt msg = raise (Corrupt_line msg) in
-  let json = try Yojson.Safe.from_string line with Yojson.Json_error msg -> corrupt msg in
+  let json =
+    try Yojson.Safe.from_string line with Yojson.Json_error msg -> corrupt msg
+  in
   match json with
   | `Assoc fields -> (
       match
@@ -274,13 +333,18 @@ let parse_and_apply_line (t : t) (line : string) : unit =
           List.assoc_opt "caller_identity" fields,
           List.assoc_opt "facts" fields )
       with
-      | Some (`Int tx_id), Some (`Float timestamp), Some (`String caller_identity), Some (`List facts) ->
+      | ( Some (`Int tx_id),
+          Some (`Float timestamp),
+          Some (`String caller_identity),
+          Some (`List facts) ) ->
           let rows =
             List.map
               (fun f ->
                 match f with
                 | `Assoc ff -> (
-                    match (List.assoc_opt "entity" ff, List.assoc_opt "attribute" ff) with
+                    match
+                      (List.assoc_opt "entity" ff, List.assoc_opt "attribute" ff)
+                    with
                     | Some (`String entity), Some (`String attribute) -> (
                         match
                           ( List.assoc_opt "value" ff,
@@ -288,38 +352,87 @@ let parse_and_apply_line (t : t) (line : string) : unit =
                             List.assoc_opt "asof" ff,
                             List.assoc_opt "valid_until" ff )
                         with
-                        | Some vj, Some (`String pcs), Some (`Float asof), Some vu -> (
-                            match (value_of_json vj, Core.provenance_class_of_string pcs) with
+                        | ( Some vj,
+                            Some (`String pcs),
+                            Some (`Float asof),
+                            Some vu ) -> (
+                            match
+                              ( value_of_json vj,
+                                Core.provenance_class_of_string pcs )
+                            with
                             | Some value, Some provenance_class ->
                                 let valid_until =
                                   match vu with
                                   | `Float f -> Some f
                                   | `Null -> None
-                                  | _ -> corrupt (Printf.sprintf "fact entity=%S attribute=%S: valid_until must be a float or null" entity attribute)
+                                  | _ ->
+                                      corrupt
+                                        (Printf.sprintf
+                                           "fact entity=%S attribute=%S: \
+                                            valid_until must be a float or \
+                                            null"
+                                           entity attribute)
                                 in
                                 let quote =
                                   match List.assoc_opt "quote" ff with
-                                  | None -> None (* line written before source-span persistence: no quote recorded *)
+                                  | None ->
+                                      None
+                                      (* line written before source-span persistence: no quote recorded *)
                                   | Some (`String q) -> Some q
-                                  | Some _ -> corrupt (Printf.sprintf "fact entity=%S attribute=%S: quote must be a string" entity attribute)
+                                  | Some _ ->
+                                      corrupt
+                                        (Printf.sprintf
+                                           "fact entity=%S attribute=%S: quote \
+                                            must be a string"
+                                           entity attribute)
                                 in
-                                (entity, attribute, { value; provenance_class; asserted_by = caller_identity; asof; valid_until; quote })
+                                ( entity,
+                                  attribute,
+                                  {
+                                    value;
+                                    provenance_class;
+                                    asserted_by = caller_identity;
+                                    asof;
+                                    valid_until;
+                                    quote;
+                                  } )
                             | None, _ ->
                                 corrupt
                                   (Printf.sprintf
-                                     "fact entity=%S attribute=%S has an unparseable value %s (a spelling the current value parser rejects)"
+                                     "fact entity=%S attribute=%S has an \
+                                      unparseable value %s (a spelling the \
+                                      current value parser rejects)"
                                      entity attribute (Yojson.Safe.to_string vj))
-                            | _, None -> corrupt (Printf.sprintf "fact entity=%S attribute=%S has an unrecognized provenance_class %S" entity attribute pcs))
-                        | _ -> corrupt (Printf.sprintf "fact entity=%S attribute=%S is missing a required field" entity attribute))
+                            | _, None ->
+                                corrupt
+                                  (Printf.sprintf
+                                     "fact entity=%S attribute=%S has an \
+                                      unrecognized provenance_class %S"
+                                     entity attribute pcs))
+                        | _ ->
+                            corrupt
+                              (Printf.sprintf
+                                 "fact entity=%S attribute=%S is missing a \
+                                  required field"
+                                 entity attribute))
                     | _ -> corrupt "fact entry is missing entity/attribute")
                 | _ -> corrupt "fact entry must be a JSON object")
               facts
           in
           let idempotency =
-            match (List.assoc_opt "idempotency_key" fields, List.assoc_opt "payload_digest" fields) with
-            | None, None -> None (* line written before idempotency persistence: no key was recorded *)
-            | Some (`String key), Some (`String payload_digest) -> Some { key; payload_digest }
-            | _ -> corrupt "idempotency_key and payload_digest must be present together, both as strings"
+            match
+              ( List.assoc_opt "idempotency_key" fields,
+                List.assoc_opt "payload_digest" fields )
+            with
+            | None, None ->
+                None
+                (* line written before idempotency persistence: no key was recorded *)
+            | Some (`String key), Some (`String payload_digest) ->
+                Some { key; payload_digest }
+            | _ ->
+                corrupt
+                  "idempotency_key and payload_digest must be present \
+                   together, both as strings"
           in
           let source_text =
             match List.assoc_opt "source_text" fields with
@@ -337,13 +450,21 @@ let parse_and_apply_line (t : t) (line : string) : unit =
              answer over it would be wrong. *)
           if Hashtbl.mem t.transactions tx_id then
             failwith
-              (Printf.sprintf "duplicate tx_id %d on replay: two committed transactions claim the same id; the log is corrupt" tx_id);
+              (Printf.sprintf
+                 "duplicate tx_id %d on replay: two committed transactions \
+                  claim the same id; the log is corrupt"
+                 tx_id);
           if timestamp < t.last_ts then
             failwith
               (Printf.sprintf
-                 "non-monotonic commit timestamps on replay: tx_id %d has timestamp %.6f, earlier than a preceding transaction's %.6f; the log is corrupt (time-travel answers over it would be wrong)"
+                 "non-monotonic commit timestamps on replay: tx_id %d has \
+                  timestamp %.6f, earlier than a preceding transaction's %.6f; \
+                  the log is corrupt (time-travel answers over it would be \
+                  wrong)"
                  tx_id timestamp t.last_ts);
-          apply_transaction t tx_id { timestamp; caller_identity; source_text } rows;
+          apply_transaction t tx_id
+            { timestamp; caller_identity; source_text }
+            rows;
           Option.iter
             (fun (c : idempotency_claim) ->
               let cached_ok =
@@ -353,11 +474,16 @@ let parse_and_apply_line (t : t) (line : string) : unit =
                   facts =
                     List.map
                       (fun ((e, a, r) : string * string * fact_row) ->
-                        { af_entity = e; af_attribute = a; af_effective_provenance_class = r.provenance_class })
+                        {
+                          af_entity = e;
+                          af_attribute = a;
+                          af_effective_provenance_class = r.provenance_class;
+                        })
                       rows;
                 }
               in
-              Hashtbl.replace t.idempotency (caller_identity, c.key) { cached_ok; claimed_digest = c.payload_digest })
+              Hashtbl.replace t.idempotency (caller_identity, c.key)
+                { cached_ok; claimed_digest = c.payload_digest })
             idempotency
       | _ -> corrupt "transaction line is missing a required field")
   | _ -> corrupt "transaction line must be a JSON object"
@@ -381,12 +507,20 @@ let replay_log (t : t) (log_path : string) : unit =
         (fun () ->
           let rec go acc line_no offset =
             match input_line ic with
-            | line -> go ((line_no, offset, line) :: acc) (line_no + 1) (offset + String.length line + 1)
+            | line ->
+                go
+                  ((line_no, offset, line) :: acc)
+                  (line_no + 1)
+                  (offset + String.length line + 1)
             | exception End_of_file -> List.rev acc
           in
           go [] 1 0)
     in
-    let entries = List.filter (fun ((_, _, line) : int * int * string) -> String.trim line <> "") all_lines in
+    let entries =
+      List.filter
+        (fun ((_, _, line) : int * int * string) -> String.trim line <> "")
+        all_lines
+    in
     let last_index = List.length entries - 1 in
     List.iteri
       (fun idx (line_no, offset, line) ->
@@ -394,12 +528,19 @@ let replay_log (t : t) (log_path : string) : unit =
         with Corrupt_line msg ->
           if idx = last_index then begin
             Printf.eprintf
-              "factlog: %s:%d: dropping torn final log line (%s); it was never acknowledged to its caller; truncating the log to %d bytes; dropped content: %s\n%!"
+              "factlog: %s:%d: dropping torn final log line (%s); it was never \
+               acknowledged to its caller; truncating the log to %d bytes; \
+               dropped content: %s\n\
+               %!"
               log_path line_no msg offset
-              (if String.length line > 200 then String.sub line 0 200 ^ "..." else line);
+              (if String.length line > 200 then String.sub line 0 200 ^ "..."
+               else line);
             Unix.truncate log_path offset
           end
-          else failwith (Printf.sprintf "%s:%d: corrupt log entry: %s" log_path line_no msg))
+          else
+            failwith
+              (Printf.sprintf "%s:%d: corrupt log entry: %s" log_path line_no
+                 msg))
       entries
   end
 
@@ -419,7 +560,9 @@ let open_ ~(log_path : string) (cfg : config) : t =
     }
   in
   List.iter (fun e -> Hashtbl.replace t.schema e.attribute e) cfg.attributes;
-  List.iter (fun (id, pc) -> Hashtbl.replace t.channels id pc) cfg.caller_channels;
+  List.iter
+    (fun (id, pc) -> Hashtbl.replace t.channels id pc)
+    cfg.caller_channels;
   (* Lock BEFORE replay, never after: replay_log can truncate a
      torn-looking final line, and against a log another process owns
      that "torn" line may be a commit in flight; truncating it would
@@ -439,32 +582,52 @@ let open_ ~(log_path : string) (cfg : config) : t =
      non-symlinkedly (closing the lstat->open race; once we hold the fd,
      a later symlink swap cannot redirect it). *)
   let symlink_failure () =
-    failwith (Printf.sprintf "%s is a symlink; factlog refuses to follow symlinks for its log; point log_path at the real file" log_path)
+    failwith
+      (Printf.sprintf
+         "%s is a symlink; factlog refuses to follow symlinks for its log; \
+          point log_path at the real file"
+         log_path)
   in
   (match Unix.lstat log_path with
   | { Unix.st_kind = Unix.S_LNK; _ } -> symlink_failure ()
   | _ -> ()
   | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ());
   let fd =
-    try Unix.openfile log_path [ Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT; Unix.O_CLOEXEC ] 0o600
-    with Unix.Unix_error (err, _, _) -> failwith (Printf.sprintf "cannot open log %s: %s" log_path (Unix.error_message err))
+    try
+      Unix.openfile log_path
+        [ Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT; Unix.O_CLOEXEC ]
+        0o600
+    with Unix.Unix_error (err, _, _) ->
+      failwith
+        (Printf.sprintf "cannot open log %s: %s" log_path
+           (Unix.error_message err))
   in
   (match (Unix.fstat fd, Unix.lstat log_path) with
   | _, { Unix.st_kind = Unix.S_LNK; _ } ->
       Unix.close fd;
       symlink_failure ()
-  | opened, named when opened.Unix.st_dev <> named.Unix.st_dev || opened.Unix.st_ino <> named.Unix.st_ino ->
+  | opened, named
+    when opened.Unix.st_dev <> named.Unix.st_dev
+         || opened.Unix.st_ino <> named.Unix.st_ino ->
       Unix.close fd;
-      failwith (Printf.sprintf "%s changed identity while being opened; refusing to use it as the log" log_path)
+      failwith
+        (Printf.sprintf
+           "%s changed identity while being opened; refusing to use it as the \
+            log"
+           log_path)
   | _ -> ()
   | exception Unix.Unix_error (err, _, _) ->
       Unix.close fd;
-      failwith (Printf.sprintf "cannot verify log %s after open: %s" log_path (Unix.error_message err)));
+      failwith
+        (Printf.sprintf "cannot verify log %s after open: %s" log_path
+           (Unix.error_message err)));
   t.log_oc <- Unix.out_channel_of_descr fd;
   (try Unix.lockf fd Unix.F_TLOCK 0
    with Unix.Unix_error _ ->
      close_out_noerr t.log_oc;
-     failwith (Printf.sprintf "%s is already locked by another factlog process" log_path));
+     failwith
+       (Printf.sprintf "%s is already locked by another factlog process"
+          log_path));
   (try replay_log t log_path
    with e ->
      (* Don't leak the channel (and with it the lock) into an embedder
@@ -498,16 +661,29 @@ type length_violation = { limit_bytes : int; length_bytes : int }
 type assert_error =
   | Missing_entity
   | Missing_attribute
-  | Empty_string_value (* Str "" is never a valid fact value, whatever the attribute kind *)
+  | Empty_string_value
+    (* Str "" is never a valid fact value, whatever the attribute kind *)
   | Unknown_attribute of { allowed_attributes : string list }
   | Value_kind_mismatch of { expected_value_kind : value_kind }
-  | Enum_value_not_allowed of { given : string; allowed_values : string list } (* right kind, value outside the closed set *)
-  | Missing_source_span of { declared : Core.provenance_class; effective : Core.provenance_class }
-  | Quote_not_in_source of { declared : Core.provenance_class; effective : Core.provenance_class }
-  | Value_not_supported_by_quote of { declared : Core.provenance_class; effective : Core.provenance_class }
+  | Enum_value_not_allowed of { given : string; allowed_values : string list }
+    (* right kind, value outside the closed set *)
+  | Missing_source_span of {
+      declared : Core.provenance_class;
+      effective : Core.provenance_class;
+    }
+  | Quote_not_in_source of {
+      declared : Core.provenance_class;
+      effective : Core.provenance_class;
+    }
+  | Value_not_supported_by_quote of {
+      declared : Core.provenance_class;
+      effective : Core.provenance_class;
+    }
   | Quote_too_long of length_violation (* DoS cap, see max_quote_bytes *)
-  | Valid_until_not_after_asof of { asof : float; valid_until : float } (* an empty-or-inverted validity window is a caller bug *)
-  | Duplicate_in_batch of { other_index : int } (* this batch already names the same (entity, attribute) at other_index *)
+  | Valid_until_not_after_asof of { asof : float; valid_until : float }
+    (* an empty-or-inverted validity window is a caller bug *)
+  | Duplicate_in_batch of { other_index : int }
+(* this batch already names the same (entity, attribute) at other_index *)
 
 (* A validated-but-not-yet-committed fact. [pf_asof] stays an option
    all the way to [commit] rather than being pre-resolved to a sentinel
@@ -522,7 +698,8 @@ type pending_fact = {
   pf_quote : string option;
 }
 
-let allowed_attributes (t : t) : string list = Hashtbl.fold (fun k _ acc -> k :: acc) t.schema []
+let allowed_attributes (t : t) : string list =
+  Hashtbl.fold (fun k _ acc -> k :: acc) t.schema []
 
 (* Kind and enum membership are separate failures: a string against an
    enum attribute is the RIGHT kind, so a value outside the closed set
@@ -532,13 +709,16 @@ let allowed_attributes (t : t) : string list = Hashtbl.fold (fun k _ acc -> k ::
    Enum_kind): bin/mcp's loader rejects that config at startup, so
    here it degrades to a conservative kind mismatch rather than a
    crash. *)
-let check_value_kind (entry : attribute_schema_entry) (v : Core.value) : (unit, assert_error) result =
+let check_value_kind (entry : attribute_schema_entry) (v : Core.value) :
+    (unit, assert_error) result =
   match (entry.value_kind, v) with
-  | Str_kind, Core.Str _ | Num_kind, Core.Num _ | Bool_kind, Core.Bool _ -> Ok ()
+  | Str_kind, Core.Str _ | Num_kind, Core.Num _ | Bool_kind, Core.Bool _ ->
+      Ok ()
   | Enum_kind, Core.Str s -> (
       match entry.allowed_values with
       | Some vs when List.mem s vs -> Ok ()
-      | Some vs -> Error (Enum_value_not_allowed { given = s; allowed_values = vs })
+      | Some vs ->
+          Error (Enum_value_not_allowed { given = s; allowed_values = vs })
       | None -> Error (Value_kind_mismatch { expected_value_kind = Enum_kind }))
   | _ -> Error (Value_kind_mismatch { expected_value_kind = entry.value_kind })
 
@@ -549,20 +729,23 @@ let check_value_kind (entry : attribute_schema_entry) (v : Core.value) : (unit, 
    decimal IS the number, and the coerced [Num] is what gets stored, so
    provenance/history/read-back stay typed consistently. Against any
    other kind a Str stays a Str; no magic. *)
-let coerce_to_kind (entry : attribute_schema_entry) (v : Core.value) : Core.value =
+let coerce_to_kind (entry : attribute_schema_entry) (v : Core.value) :
+    Core.value =
   match (entry.value_kind, v) with
-  | Num_kind, Core.Str s -> ( match Core.decimal_of_string s with Some d -> Core.Num d | None -> v)
+  | Num_kind, Core.Str s -> (
+      match Core.decimal_of_string s with Some d -> Core.Num d | None -> v)
   | _ -> v
 
 (* Validate one input against schema/channel/source-span rules, WITHOUT
    committing anything; the caller (assert_fact/assert_facts) decides
    when/whether to commit, which is what makes batch atomicity possible:
    every input in a batch is validated before any of them is written. *)
-let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : string option) (input : assert_input) :
+let validate_one (t : t) ~(caller_max : Core.provenance_class)
+    ~(source_text : string option) (input : assert_input) :
     (pending_fact, assert_error) result =
   if input.entity = "" then Error Missing_entity
   else if input.attribute = "" then Error Missing_attribute
-  (* Before kind checks and coercion, for every attribute kind: an empty
+    (* Before kind checks and coercion, for every attribute kind: an empty
      string is never a valid value. Letting it through on a Str/
      Enum attribute stored a row [Core.ground] rejects, so the read
      bridge could only ever stop-work on it (Gap_ungroundable). *)
@@ -573,53 +756,96 @@ let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : s
        effective provenance class: the cap is a DoS bound on the
        substring scan, not a grounding rule. *)
     | Some q when String.length q > max_quote_bytes ->
-        Error (Quote_too_long { limit_bytes = max_quote_bytes; length_bytes = String.length q })
+        Error
+          (Quote_too_long
+             { limit_bytes = max_quote_bytes; length_bytes = String.length q })
     | _ -> (
-    (* Window sanity applies only when BOTH ends were given: valid_until
+        (* Window sanity applies only when BOTH ends were given: valid_until
        against a defaulted asof would reject legitimate "valid until
        tomorrow" calls depending on commit-time jitter. asof itself may
        be in the past OR future: backdating/forward-dating a fact's
        effective time is legitimate; the audit timestamp stays honest. *)
-    match (input.asof, input.valid_until) with
-    | Some asof, Some valid_until when valid_until <= asof -> Error (Valid_until_not_after_asof { asof; valid_until })
-    | _ -> (
-    match Hashtbl.find_opt t.schema input.attribute with
-    | None -> Error (Unknown_attribute { allowed_attributes = allowed_attributes t })
-    | Some entry ->
-        let value = coerce_to_kind entry input.value in
-        (match check_value_kind entry value with
-        | Error e -> Error e
-        | Ok () ->
-          let attribute_max = Option.value entry.max_provenance_class ~default:Core.Measured in
-          let effective = pc_min input.declared_provenance_class (pc_min caller_max attribute_max) in
-          let source_span_ok =
-            if effective <> Core.Llm_extracted then Ok ()
-            else
-              match (source_text, input.quote) with
-              | None, _ | _, None ->
-                  Error (Missing_source_span { declared = input.declared_provenance_class; effective })
-              | Some source_text, Some quote ->
-                  if not (contains_substring ~needle:quote source_text) then
-                    Error (Quote_not_in_source { declared = input.declared_provenance_class; effective })
-                  else (
-                    match entry.value_kind with
-                    | Str_kind -> Ok () (* named limit: doesn't generalize to string-kinded attributes *)
-                    | Num_kind | Bool_kind | Enum_kind ->
-                        let supported =
-                          match (entry.value_kind, value) with
-                          | Num_kind, Core.Num d -> quote_supports_number d quote
-                          (* Bool/Enum keep plain substring (the standalone-token
+        match (input.asof, input.valid_until) with
+        | Some asof, Some valid_until when valid_until <= asof ->
+            Error (Valid_until_not_after_asof { asof; valid_until })
+        | _ -> (
+            match Hashtbl.find_opt t.schema input.attribute with
+            | None ->
+                Error
+                  (Unknown_attribute
+                     { allowed_attributes = allowed_attributes t })
+            | Some entry -> (
+                let value = coerce_to_kind entry input.value in
+                match check_value_kind entry value with
+                | Error e -> Error e
+                | Ok () ->
+                    let attribute_max =
+                      Option.value entry.max_provenance_class
+                        ~default:Core.Measured
+                    in
+                    let effective =
+                      pc_min input.declared_provenance_class
+                        (pc_min caller_max attribute_max)
+                    in
+                    let source_span_ok =
+                      if effective <> Core.Llm_extracted then Ok ()
+                      else
+                        match (source_text, input.quote) with
+                        | None, _ | _, None ->
+                            Error
+                              (Missing_source_span
+                                 {
+                                   declared = input.declared_provenance_class;
+                                   effective;
+                                 })
+                        | Some source_text, Some quote -> (
+                            if
+                              not (contains_substring ~needle:quote source_text)
+                            then
+                              Error
+                                (Quote_not_in_source
+                                   {
+                                     declared = input.declared_provenance_class;
+                                     effective;
+                                   })
+                            else
+                              match entry.value_kind with
+                              | Str_kind ->
+                                  Ok ()
+                                  (* named limit: doesn't generalize to string-kinded attributes *)
+                              | Num_kind | Bool_kind | Enum_kind ->
+                                  let supported =
+                                    match (entry.value_kind, value) with
+                                    | Num_kind, Core.Num d ->
+                                        quote_supports_number d quote
+                                    (* Bool/Enum keep plain substring (the standalone-token
                              boundary rule is numeric-only); Num_kind with a non-Num
                              value is unreachable after check_value_kind. *)
-                          | _ -> contains_substring ~needle:(Core.string_of_value value) quote
-                        in
-                        if supported then Ok ()
-                        else Error (Value_not_supported_by_quote { declared = input.declared_provenance_class; effective }))
-          in
-          Result.map
-            (fun () ->
-              { pf_value = value; pf_provenance_class = effective; pf_asof = input.asof; pf_valid_until = input.valid_until; pf_quote = input.quote })
-            source_span_ok)))
+                                    | _ ->
+                                        contains_substring
+                                          ~needle:(Core.string_of_value value)
+                                          quote
+                                  in
+                                  if supported then Ok ()
+                                  else
+                                    Error
+                                      (Value_not_supported_by_quote
+                                         {
+                                           declared =
+                                             input.declared_provenance_class;
+                                           effective;
+                                         }))
+                    in
+                    Result.map
+                      (fun () ->
+                        {
+                          pf_value = value;
+                          pf_provenance_class = effective;
+                          pf_asof = input.asof;
+                          pf_valid_until = input.valid_until;
+                          pf_quote = input.quote;
+                        })
+                      source_span_ok)))
 
 (* One row per (entity, attribute) per transaction. A batch naming
    the same key twice is rejected whole at validation: with DISTINCT
@@ -640,7 +866,8 @@ let duplicate_errors (inputs : assert_input list) : (int * assert_error) list =
          else
            let key = (input.entity, input.attribute) in
            match Hashtbl.find_opt seen key with
-           | Some first_index -> [ (i, Duplicate_in_batch { other_index = first_index }) ]
+           | Some first_index ->
+               [ (i, Duplicate_in_batch { other_index = first_index }) ]
            | None ->
                Hashtbl.replace seen key i;
                [])
@@ -653,23 +880,28 @@ let duplicate_errors (inputs : assert_input list) : (int * assert_error) list =
    is a fingerprint for caller-bug detection, not a security boundary;
    the alternative (storing the full raw payload in every log line)
    would bloat the log for no honesty gain. *)
-let payload_digest ~(source_text : string option) (inputs : assert_input list) : string =
+let payload_digest ~(source_text : string option) (inputs : assert_input list) :
+    string =
   let input_json (i : assert_input) : Yojson.Safe.t =
     `Assoc
       [
         ("entity", `String i.entity);
         ("attribute", `String i.attribute);
         ("value", value_to_json i.value);
-        ("provenance_class", `String (Core.provenance_class_to_string i.declared_provenance_class));
-        ("asof", (match i.asof with Some f -> `Float f | None -> `Null));
-        ("valid_until", (match i.valid_until with Some f -> `Float f | None -> `Null));
-        ("quote", (match i.quote with Some q -> `String q | None -> `Null));
+        ( "provenance_class",
+          `String (Core.provenance_class_to_string i.declared_provenance_class)
+        );
+        ("asof", match i.asof with Some f -> `Float f | None -> `Null);
+        ( "valid_until",
+          match i.valid_until with Some f -> `Float f | None -> `Null );
+        ("quote", match i.quote with Some q -> `String q | None -> `Null);
       ]
   in
   let payload : Yojson.Safe.t =
     `Assoc
       [
-        ("source_text", (match source_text with Some s -> `String s | None -> `Null));
+        ( "source_text",
+          match source_text with Some s -> `String s | None -> `Null );
         ("facts", `List (List.map input_json inputs));
       ]
   in
@@ -683,8 +915,10 @@ let payload_digest ~(source_text : string option) (inputs : assert_input list) :
    the durable log diverged.) A torn
    partial line this write may leave behind is exactly what
    [replay_log]'s final-line tolerance cleans up on the next open. *)
-let commit (t : t) ~(caller_identity : string) ~(now : float) ~(source_text : string option)
-    ~(idempotency : idempotency_claim option) (validated : (string * string * pending_fact) list) : (assert_ok, string) result =
+let commit (t : t) ~(caller_identity : string) ~(now : float)
+    ~(source_text : string option) ~(idempotency : idempotency_claim option)
+    (validated : (string * string * pending_fact) list) :
+    (assert_ok, string) result =
   let tx_id = t.next_tx_id in
   (* Monotonic commit timestamps: gettimeofday can step
      backwards (NTP, operator), and get_as_of(time) picks the highest
@@ -710,7 +944,10 @@ let commit (t : t) ~(caller_identity : string) ~(now : float) ~(source_text : st
       validated
   in
   let tx = { timestamp; caller_identity; source_text } in
-  let line = Yojson.Safe.to_string (transaction_line_to_json ~idempotency (tx_id, tx, rows)) in
+  let line =
+    Yojson.Safe.to_string
+      (transaction_line_to_json ~idempotency (tx_id, tx, rows))
+  in
   match
     output_string t.log_oc line;
     output_char t.log_oc '\n';
@@ -727,10 +964,19 @@ let commit (t : t) ~(caller_identity : string) ~(now : float) ~(source_text : st
         {
           transaction_id = tx_id;
           timestamp = tx.timestamp;
-          facts = List.map (fun (e, a, r) -> { af_entity = e; af_attribute = a; af_effective_provenance_class = r.provenance_class }) rows;
+          facts =
+            List.map
+              (fun (e, a, r) ->
+                {
+                  af_entity = e;
+                  af_attribute = a;
+                  af_effective_provenance_class = r.provenance_class;
+                })
+              rows;
         }
 
-let assert_facts (t : t) ~(caller_identity : string) ~(idempotency_key : string option) ~(source_text : string option)
+let assert_facts (t : t) ~(caller_identity : string)
+    ~(idempotency_key : string option) ~(source_text : string option)
     (inputs : assert_input list) :
     ( assert_ok,
       [ `Missing_caller_identity
@@ -747,51 +993,101 @@ let assert_facts (t : t) ~(caller_identity : string) ~(idempotency_key : string 
   else
     match idempotency_key with
     | Some k when String.length k > max_idempotency_key_bytes ->
-        Error (`Idempotency_key_too_long { limit_bytes = max_idempotency_key_bytes; length_bytes = String.length k })
+        Error
+          (`Idempotency_key_too_long
+             {
+               limit_bytes = max_idempotency_key_bytes;
+               length_bytes = String.length k;
+             })
     | _ -> (
-    match source_text with
-    | Some st when String.length st > max_source_text_bytes ->
-        Error (`Source_text_too_long { limit_bytes = max_source_text_bytes; length_bytes = String.length st })
-    | _ -> (
-        let claim = Option.map (fun key -> { key; payload_digest = payload_digest ~source_text inputs }) idempotency_key in
-        let prior = Option.bind claim (fun c -> Option.map (fun e -> (c, e)) (Hashtbl.find_opt t.idempotency (caller_identity, c.key))) in
-        match prior with
-        | Some (c, entry) ->
-            (* Same caller + same key: a byte-identical retry replays the
+        match source_text with
+        | Some st when String.length st > max_source_text_bytes ->
+            Error
+              (`Source_text_too_long
+                 {
+                   limit_bytes = max_source_text_bytes;
+                   length_bytes = String.length st;
+                 })
+        | _ -> (
+            let claim =
+              Option.map
+                (fun key ->
+                  { key; payload_digest = payload_digest ~source_text inputs })
+                idempotency_key
+            in
+            let prior =
+              Option.bind claim (fun c ->
+                  Option.map
+                    (fun e -> (c, e))
+                    (Hashtbl.find_opt t.idempotency (caller_identity, c.key)))
+            in
+            match prior with
+            | Some (c, entry) ->
+                (* Same caller + same key: a byte-identical retry replays the
                original ack; a different payload is a bug on the caller's
                side and must never receive an ack for facts that were not
                committed. *)
-            if entry.claimed_digest = c.payload_digest then Ok entry.cached_ok else Error `Idempotency_key_reuse
-        (* A NEW key past the table bound is refused outright: an LRU
+                if entry.claimed_digest = c.payload_digest then
+                  Ok entry.cached_ok
+                else Error `Idempotency_key_reuse
+            (* A NEW key past the table bound is refused outright: an LRU
            would silently break the idempotency promise for whichever
            key it evicted (that key's retry would re-commit), so the
            honest simple bound is to refuse and tell the operator.
            Replayed keys are exempt: they are already-committed
            history, not growth. *)
-        | None when claim <> None && Hashtbl.length t.idempotency >= max_idempotency_entries -> Error `Idempotency_table_full
-        | None -> (
-            let caller_max = channel_max t caller_identity in
-            let results = List.mapi (fun i input -> (i, validate_one t ~caller_max ~source_text input, input)) inputs in
-            let errors = List.filter_map (fun (i, r, _) -> match r with Error e -> Some (i, e) | Ok _ -> None) results in
-            let errors =
-              List.stable_sort (fun ((a, _) : int * assert_error) (b, _) -> compare a b) (errors @ duplicate_errors inputs)
-            in
-            if errors <> [] then Error (`Facts errors)
-            else
-              let validated =
-                List.map (fun (_, r, input) -> match r with Ok row -> (input.entity, input.attribute, row) | Error _ -> assert false) results
-              in
-              let now = Unix.gettimeofday () in
-              match commit t ~caller_identity ~now ~source_text ~idempotency:claim validated with
-              | Error msg -> Error (`Commit_io_failure msg)
-              | Ok ok ->
-                  Option.iter
-                    (fun (c : idempotency_claim) ->
-                      Hashtbl.replace t.idempotency (caller_identity, c.key) { cached_ok = ok; claimed_digest = c.payload_digest })
-                    claim;
-                  Ok ok)))
+            | None
+              when claim <> None
+                   && Hashtbl.length t.idempotency >= max_idempotency_entries ->
+                Error `Idempotency_table_full
+            | None -> (
+                let caller_max = channel_max t caller_identity in
+                let results =
+                  List.mapi
+                    (fun i input ->
+                      (i, validate_one t ~caller_max ~source_text input, input))
+                    inputs
+                in
+                let errors =
+                  List.filter_map
+                    (fun (i, r, _) ->
+                      match r with Error e -> Some (i, e) | Ok _ -> None)
+                    results
+                in
+                let errors =
+                  List.stable_sort
+                    (fun ((a, _) : int * assert_error) (b, _) -> compare a b)
+                    (errors @ duplicate_errors inputs)
+                in
+                if errors <> [] then Error (`Facts errors)
+                else
+                  let validated =
+                    List.map
+                      (fun (_, r, input) ->
+                        match r with
+                        | Ok row -> (input.entity, input.attribute, row)
+                        | Error _ -> assert false)
+                      results
+                  in
+                  let now = Unix.gettimeofday () in
+                  match
+                    commit t ~caller_identity ~now ~source_text
+                      ~idempotency:claim validated
+                  with
+                  | Error msg -> Error (`Commit_io_failure msg)
+                  | Ok ok ->
+                      Option.iter
+                        (fun (c : idempotency_claim) ->
+                          Hashtbl.replace t.idempotency (caller_identity, c.key)
+                            {
+                              cached_ok = ok;
+                              claimed_digest = c.payload_digest;
+                            })
+                        claim;
+                      Ok ok)))
 
-let assert_fact (t : t) ~(caller_identity : string) ~(idempotency_key : string option) ~(source_text : string option)
+let assert_fact (t : t) ~(caller_identity : string)
+    ~(idempotency_key : string option) ~(source_text : string option)
     (input : assert_input) :
     ( assert_ok,
       [ `Missing_caller_identity
@@ -802,7 +1098,9 @@ let assert_fact (t : t) ~(caller_identity : string) ~(idempotency_key : string o
       | `Commit_io_failure of string
       | `Fact of assert_error ] )
     result =
-  match assert_facts t ~caller_identity ~idempotency_key ~source_text [ input ] with
+  match
+    assert_facts t ~caller_identity ~idempotency_key ~source_text [ input ]
+  with
   | Ok ok -> Ok ok
   | Error `Missing_caller_identity -> Error `Missing_caller_identity
   | Error (`Source_text_too_long v) -> Error (`Source_text_too_long v)
@@ -810,9 +1108,11 @@ let assert_fact (t : t) ~(caller_identity : string) ~(idempotency_key : string o
   | Error `Idempotency_table_full -> Error `Idempotency_table_full
   | Error `Idempotency_key_reuse -> Error `Idempotency_key_reuse
   | Error (`Commit_io_failure msg) -> Error (`Commit_io_failure msg)
-  | Error `Empty_batch -> assert false (* unreachable: we always pass exactly one input *)
+  | Error `Empty_batch ->
+      assert false (* unreachable: we always pass exactly one input *)
   | Error (`Facts [ (_, e) ]) -> Error (`Fact e)
-  | Error (`Facts _) -> assert false (* unreachable: exactly one input, at most one error *)
+  | Error (`Facts _) ->
+      assert false (* unreachable: exactly one input, at most one error *)
 
 (* --- queries --- *)
 
@@ -839,13 +1139,22 @@ let entity_attributes (t : t) (entity : string) : string list =
   | None -> []
   | Some attrs -> Hashtbl.fold (fun a () acc -> a :: acc) attrs []
 
-let latest_at_or_before (t : t) (entity : string) (attribute : string) (max_tx : int) : (int * fact_row) option =
+let latest_at_or_before (t : t) (entity : string) (attribute : string)
+    (max_tx : int) : (int * fact_row) option =
   match Hashtbl.find_opt t.facts (entity, attribute) with
   | None -> None
-  | Some rows -> List.find_opt (fun (tx_id, _) -> tx_id <= max_tx) rows (* rows is newest-first *)
+  | Some rows ->
+      List.find_opt
+        (fun (tx_id, _) -> tx_id <= max_tx)
+        rows (* rows is newest-first *)
 
-let make_fact_view (t : t) (tx_id : int) (row : fact_row) ~(now : float) : fact_view =
-  let timestamp = match Hashtbl.find_opt t.transactions tx_id with Some tx -> tx.timestamp | None -> row.asof in
+let make_fact_view (t : t) (tx_id : int) (row : fact_row) ~(now : float) :
+    fact_view =
+  let timestamp =
+    match Hashtbl.find_opt t.transactions tx_id with
+    | Some tx -> tx.timestamp
+    | None -> row.asof
+  in
   {
     value = row.value;
     transaction_id = tx_id;
@@ -856,16 +1165,28 @@ let make_fact_view (t : t) (tx_id : int) (row : fact_row) ~(now : float) : fact_
     stale = (match row.valid_until with Some vu -> now > vu | None -> false);
   }
 
-let state_at (t : t) ~(entity : string) ~(attributes : string list option) ~(max_attributes : int option) ~(max_tx : int)
-    ~(now : float) : current_state =
-  let max_attributes = Option.value max_attributes ~default:default_max_attributes in
+let state_at (t : t) ~(entity : string) ~(attributes : string list option)
+    ~(max_attributes : int option) ~(max_tx : int) ~(now : float) :
+    current_state =
+  let max_attributes =
+    Option.value max_attributes ~default:default_max_attributes
+  in
   let attrs = Option.value attributes ~default:(entity_attributes t entity) in
   let rows =
-    List.filter_map (fun a -> Option.map (fun (tx_id, row) -> (a, make_fact_view t tx_id row ~now)) (latest_at_or_before t entity a max_tx)) attrs
+    List.filter_map
+      (fun a ->
+        Option.map
+          (fun (tx_id, row) -> (a, make_fact_view t tx_id row ~now))
+          (latest_at_or_before t entity a max_tx))
+      attrs
   in
   let rows = List.sort (fun (a, _) (b, _) -> compare a b) rows in
   let total = List.length rows in
-  let capped = if total > max_attributes then List.filteri (fun i _ -> i < max_attributes) rows else rows in
+  let capped =
+    if total > max_attributes then
+      List.filteri (fun i _ -> i < max_attributes) rows
+    else rows
+  in
   {
     entity;
     attributes = capped;
@@ -877,35 +1198,48 @@ let state_at (t : t) ~(entity : string) ~(attributes : string list option) ~(max
        entity's attributes, not just a caller-filtered subset: the
        field answers "did this entity exist then", not "did your filter
        match". *)
-    facts_found = List.exists (fun a -> latest_at_or_before t entity a max_tx <> None) (entity_attributes t entity);
+    facts_found =
+      List.exists
+        (fun a -> latest_at_or_before t entity a max_tx <> None)
+        (entity_attributes t entity);
   }
 
-let get_current (t : t) ~(entity : string) ~(attributes : string list option) ~(max_attributes : int option) ~(now : float) :
-    current_state =
+let get_current (t : t) ~(entity : string) ~(attributes : string list option)
+    ~(max_attributes : int option) ~(now : float) : current_state =
   state_at t ~entity ~attributes ~max_attributes ~max_tx:(t.next_tx_id - 1) ~now
 
 (* The two out-of-range cases are distinct errors because their repairs
    differ: a too-high transaction_id needs a smaller id (the message can
    even name the latest), while a future as_of_time is a conceptual
    mistake: time travel only looks backward from now. *)
-type as_of_error = [ `Both_or_neither_time_and_transaction | `Transaction_out_of_range | `Time_in_future ]
+type as_of_error =
+  [ `Both_or_neither_time_and_transaction
+  | `Transaction_out_of_range
+  | `Time_in_future ]
 
-let get_as_of (t : t) ~(entity : string) ~(transaction_id : int option) ~(as_of_time : float option) ~(now : float) :
+let get_as_of (t : t) ~(entity : string) ~(transaction_id : int option)
+    ~(as_of_time : float option) ~(now : float) :
     (current_state, as_of_error) result =
   match (transaction_id, as_of_time) with
   | Some _, Some _ | None, None -> Error `Both_or_neither_time_and_transaction
   | Some tx, None ->
       if tx > t.next_tx_id - 1 then Error `Transaction_out_of_range
-      else Ok (state_at t ~entity ~attributes:None ~max_attributes:None ~max_tx:tx ~now)
+      else
+        Ok
+          (state_at t ~entity ~attributes:None ~max_attributes:None ~max_tx:tx
+             ~now)
   | None, Some time ->
       if time > now then Error `Time_in_future
       else
         let resolved =
           Hashtbl.fold
-            (fun tx_id (tx : transaction_row) acc -> if tx.timestamp <= time && tx_id > acc then tx_id else acc)
+            (fun tx_id (tx : transaction_row) acc ->
+              if tx.timestamp <= time && tx_id > acc then tx_id else acc)
             t.transactions 0
         in
-        Ok (state_at t ~entity ~attributes:None ~max_attributes:None ~max_tx:resolved ~now)
+        Ok
+          (state_at t ~entity ~attributes:None ~max_attributes:None
+             ~max_tx:resolved ~now)
 
 type history_entry = {
   h_attribute : string;
@@ -918,9 +1252,12 @@ type history_entry = {
   h_valid_until : float option;
 }
 
-let get_history (t : t) ~(entity : string) ~(attribute : string option) ~(max_entries : int option) : history_entry list * bool =
+let get_history (t : t) ~(entity : string) ~(attribute : string option)
+    ~(max_entries : int option) : history_entry list * bool =
   let max_entries = Option.value max_entries ~default:default_max_entries in
-  let attrs = match attribute with Some a -> [ a ] | None -> entity_attributes t entity in
+  let attrs =
+    match attribute with Some a -> [ a ] | None -> entity_attributes t entity
+  in
   let entries =
     List.concat_map
       (fun a ->
@@ -930,14 +1267,18 @@ let get_history (t : t) ~(entity : string) ~(attribute : string option) ~(max_en
             List.map
               (fun ((tx_id, row) : int * fact_row) ->
                 let caller_identity =
-                  match Hashtbl.find_opt t.transactions tx_id with Some (tx : transaction_row) -> tx.caller_identity | None -> ""
+                  match Hashtbl.find_opt t.transactions tx_id with
+                  | Some (tx : transaction_row) -> tx.caller_identity
+                  | None -> ""
                 in
                 {
                   h_attribute = a;
                   h_value = row.value;
                   h_transaction_id = tx_id;
                   h_timestamp =
-                    (match Hashtbl.find_opt t.transactions tx_id with Some (tx : transaction_row) -> tx.timestamp | None -> row.asof);
+                    (match Hashtbl.find_opt t.transactions tx_id with
+                    | Some (tx : transaction_row) -> tx.timestamp
+                    | None -> row.asof);
                   h_caller_identity = caller_identity;
                   h_provenance_class = row.provenance_class;
                   h_asof = row.asof;
@@ -946,14 +1287,22 @@ let get_history (t : t) ~(entity : string) ~(attribute : string option) ~(max_en
               rows)
       attrs
   in
-  let entries = List.sort (fun a b -> compare b.h_transaction_id a.h_transaction_id) entries in
+  let entries =
+    List.sort (fun a b -> compare b.h_transaction_id a.h_transaction_id) entries
+  in
   let total = List.length entries in
-  if total > max_entries then (List.filteri (fun i _ -> i < max_entries) entries, true) else (entries, false)
+  if total > max_entries then
+    (List.filteri (fun i _ -> i < max_entries) entries, true)
+  else (entries, false)
 
 (* [p_provenance_class] rides along so read surfaces can tell whether a
    neighboring value is trusted text; a supersedes/superseded_by value
    without its class would be an unlabeled caller string. *)
-type provenance_fact = { p_value : Core.value; p_transaction_id : int; p_provenance_class : Core.provenance_class }
+type provenance_fact = {
+  p_value : Core.value;
+  p_transaction_id : int;
+  p_provenance_class : Core.provenance_class;
+}
 
 (* [provenance_view] (not plain [provenance]): the query-view record
    get_provenance returns, sibling of [fact_view]; the bare name
@@ -965,18 +1314,23 @@ type provenance_view = {
   provenance_class : Core.provenance_class;
   asof : float;
   valid_until : float option;
-  quote : string option; (* the span that justified an llm_extracted value; None on pre-persistence facts *)
+  quote : string option;
+      (* the span that justified an llm_extracted value; None on pre-persistence facts *)
   source_text : string option; (* the transaction's shared observation text *)
   supersedes : provenance_fact option;
   superseded_by : provenance_fact option;
 }
 
-let get_provenance (t : t) ~(entity : string) ~(attribute : string) ~(transaction_id : int option) : provenance_view option =
+let get_provenance (t : t) ~(entity : string) ~(attribute : string)
+    ~(transaction_id : int option) : provenance_view option =
   match Hashtbl.find_opt t.facts (entity, attribute) with
   | None -> None
   | Some rows -> (
       let rows = List.sort (fun (a, _) (b, _) -> compare b a) rows in
-      let target_tx = Option.value transaction_id ~default:(match rows with (tx, _) :: _ -> tx | [] -> -1) in
+      let target_tx =
+        Option.value transaction_id
+          ~default:(match rows with (tx, _) :: _ -> tx | [] -> -1)
+      in
       match List.find_opt (fun (tx, _) -> tx = target_tx) rows with
       | None -> None
       | Some (tx_id, row) ->
@@ -986,15 +1340,26 @@ let get_provenance (t : t) ~(entity : string) ~(attribute : string) ~(transactio
              Not_found out of a query API. *)
           let tx_caller_identity, tx_timestamp, tx_source_text =
             match Hashtbl.find_opt t.transactions tx_id with
-            | Some (tx : transaction_row) -> (tx.caller_identity, tx.timestamp, tx.source_text)
+            | Some (tx : transaction_row) ->
+                (tx.caller_identity, tx.timestamp, tx.source_text)
             | None -> (row.asserted_by, row.asof, None)
           in
           let older = List.filter (fun (i, _) -> i < tx_id) rows in
           let newer = List.filter (fun (i, _) -> i > tx_id) rows in
-          let pf ((i, r) : int * fact_row) = { p_value = r.value; p_transaction_id = i; p_provenance_class = r.provenance_class } in
-          let supersedes = match older with entry :: _ -> Some (pf entry) | [] -> None in
+          let pf ((i, r) : int * fact_row) =
+            {
+              p_value = r.value;
+              p_transaction_id = i;
+              p_provenance_class = r.provenance_class;
+            }
+          in
+          let supersedes =
+            match older with entry :: _ -> Some (pf entry) | [] -> None
+          in
           let superseded_by =
-            match List.sort (fun (a, _) (b, _) -> compare a b) newer with entry :: _ -> Some (pf entry) | [] -> None
+            match List.sort (fun (a, _) (b, _) -> compare a b) newer with
+            | entry :: _ -> Some (pf entry)
+            | [] -> None
           in
           Some
             {
@@ -1015,38 +1380,65 @@ let get_provenance (t : t) ~(entity : string) ~(attribute : string) ~(transactio
    representation says otherwise. Non-Num pairs keep structural
    equality; cross-kind pairs never match. *)
 let value_equal (a : Core.value) (b : Core.value) : bool =
-  match (a, b) with Core.Num x, Core.Num y -> Core.decimal_compare x y = 0 | _ -> a = b
+  match (a, b) with
+  | Core.Num x, Core.Num y -> Core.decimal_compare x y = 0
+  | _ -> a = b
 
-let find_entities (t : t) ~(entity_prefix : string option) ~(attribute : string option) ~(attribute_value : Core.value option)
+let find_entities (t : t) ~(entity_prefix : string option)
+    ~(attribute : string option) ~(attribute_value : Core.value option)
     ~(max_results : int) : string list * bool =
-  let matches_prefix e = match entity_prefix with Some p -> String.length e >= String.length p && String.sub e 0 (String.length p) = p | None -> true in
+  let matches_prefix e =
+    match entity_prefix with
+    | Some p ->
+        String.length e >= String.length p
+        && String.sub e 0 (String.length p) = p
+    | None -> true
+  in
   (* The wire can only carry a fractional number as a decimal string, so
      coerce the wanted value to the filtered attribute's declared kind
      exactly as assert does; otherwise Str "3.5" could never match the
      Num the store coerced at assert time. *)
   let attribute_value =
     match (attribute, attribute_value) with
-    | Some a, Some v -> Some (match Hashtbl.find_opt t.schema a with Some entry -> coerce_to_kind entry v | None -> v)
+    | Some a, Some v ->
+        Some
+          (match Hashtbl.find_opt t.schema a with
+          | Some entry -> coerce_to_kind entry v
+          | None -> v)
     | _, v -> v
   in
-  let current_value e a = Option.map (fun ((_, row) : int * fact_row) -> row.value) (latest_at_or_before t e a (t.next_tx_id - 1)) in
+  let current_value e a =
+    Option.map
+      (fun ((_, row) : int * fact_row) -> row.value)
+      (latest_at_or_before t e a (t.next_tx_id - 1))
+  in
   let matches_attribute e =
     match attribute with
     | None -> true
     | Some a -> (
         match current_value e a with
         | None -> false
-        | Some v -> ( match attribute_value with None -> true | Some want -> value_equal v want))
+        | Some v -> (
+            match attribute_value with
+            | None -> true
+            | Some want -> value_equal v want))
   in
   (* One pass over the entity index: keys are already distinct, so no
      dedup at all (a whole-fact-table fold deduping via List.mem is
      O(n^2), a measured 3.2s at 20k entities). No early exit: results
      are the lexicographically-first max_results, and a hash fold's
      order is arbitrary, so every match must be seen before sorting. *)
-  let filtered = Hashtbl.fold (fun e _ acc -> if matches_prefix e && matches_attribute e then e :: acc else acc) t.entity_index [] in
+  let filtered =
+    Hashtbl.fold
+      (fun e _ acc ->
+        if matches_prefix e && matches_attribute e then e :: acc else acc)
+      t.entity_index []
+  in
   let filtered = List.sort compare filtered in
   let total = List.length filtered in
-  if total > max_results then (List.filteri (fun i _ -> i < max_results) filtered, true) else (filtered, false)
+  if total > max_results then
+    (List.filteri (fun i _ -> i < max_results) filtered, true)
+  else (filtered, false)
 
 type schema_view_entry = {
   sv_attribute : string;
@@ -1056,7 +1448,8 @@ type schema_view_entry = {
   sv_max_provenance_class : Core.provenance_class option;
 }
 
-let describe_schema (t : t) ~(attribute : string option) ~(caller_identity : string) :
+let describe_schema (t : t) ~(attribute : string option)
+    ~(caller_identity : string) :
     schema_view_entry list * string * Core.provenance_class option =
   let entries =
     Hashtbl.fold
@@ -1074,7 +1467,9 @@ let describe_schema (t : t) ~(attribute : string option) ~(caller_identity : str
             :: acc)
       t.schema []
   in
-  (List.sort (fun a b -> compare a.sv_attribute b.sv_attribute) entries, t.schema_version, Hashtbl.find_opt t.channels caller_identity)
+  ( List.sort (fun a b -> compare a.sv_attribute b.sv_attribute) entries,
+    t.schema_version,
+    Hashtbl.find_opt t.channels caller_identity )
 
 (* --- read-side grounding bridge --------------------------------------
 
@@ -1100,15 +1495,12 @@ type gap =
   | Gap_conflicting of { transaction_id : int; values : Core.value list }
   | Gap_ungroundable of { reason : string }
 
-type cited_fact = {
-  cf_fact : Core.current_fact;
-  cf_transaction_id : int;
-}
+type cited_fact = { cf_fact : Core.current_fact; cf_transaction_id : int }
 
 let latest_transaction_id (t : t) : int = t.next_tx_id - 1
 
-let evidence_for ?as_of_transaction (t : t) ~(entity : string) ~(attribute : string) ~(at : float) :
-    (cited_fact list, gap) result =
+let evidence_for ?as_of_transaction (t : t) ~(entity : string)
+    ~(attribute : string) ~(at : float) : (cited_fact list, gap) result =
   (* [as_of_transaction] pins the evidence to the store state as of that
      transaction (the same max_tx bound get_as_of/state_at use), so a
      verdict can be re-derived against the exact state that produced
@@ -1128,11 +1520,16 @@ let evidence_for ?as_of_transaction (t : t) ~(entity : string) ~(attribute : str
       let winning_rows =
         match Hashtbl.find_opt t.facts (entity, attribute) with
         | None -> [ row ]
-        | Some rows -> List.filter_map (fun (tx, r) -> if tx = tx_id then Some r else None) rows
+        | Some rows ->
+            List.filter_map
+              (fun (tx, r) -> if tx = tx_id then Some r else None)
+              rows
       in
       let distinct_values =
         List.fold_left
-          (fun acc (r : fact_row) -> if List.exists (value_equal r.value) acc then acc else r.value :: acc)
+          (fun acc (r : fact_row) ->
+            if List.exists (value_equal r.value) acc then acc
+            else r.value :: acc)
           [] winning_rows
       in
       match distinct_values with
@@ -1142,12 +1539,19 @@ let evidence_for ?as_of_transaction (t : t) ~(entity : string) ~(attribute : str
             Core.
               {
                 asserted_by = row.asserted_by;
-                asserted_at = (match tx with Some tx -> tx.timestamp | None -> row.asof);
+                asserted_at =
+                  (match tx with Some tx -> tx.timestamp | None -> row.asof);
                 provenance_class = row.provenance_class;
               }
           in
-          let validity = Core.{ asof = row.asof; valid_until = row.valid_until } in
-          match Core.ground (Core.raw ~entity ~attribute ~value:(Some row.value)) provenance validity with
+          let validity =
+            Core.{ asof = row.asof; valid_until = row.valid_until }
+          in
+          match
+            Core.ground
+              (Core.raw ~entity ~attribute ~value:(Some row.value))
+              provenance validity
+          with
           | Error (Core.Missing_field f) ->
               (* DEFENSIVE: an empty Str (the one stored shape
                  [ground] rejects) is refused at assert
@@ -1159,10 +1563,18 @@ let evidence_for ?as_of_transaction (t : t) ~(entity : string) ~(attribute : str
                  values are NOT reachable here: replay fails the whole
                  open on one, and live commits store an already-typed
                  Core.value. *)
-              Error (Gap_ungroundable { reason = Printf.sprintf "stored %s is empty" f })
+              Error
+                (Gap_ungroundable
+                   { reason = Printf.sprintf "stored %s is empty" f })
           | Ok fact -> (
               match Core.is_current fact at with
-              | Error (Core.Stale_since vu) -> Error (Gap_stale { valid_until = vu })
-              | Error (Core.Not_yet_effective_until asof) -> Error (Gap_not_yet_effective { asof })
-              | Ok current -> Ok [ { cf_fact = current; cf_transaction_id = tx_id } ]))
-      | values -> Error (Gap_conflicting { transaction_id = tx_id; values = List.rev values }))
+              | Error (Core.Stale_since vu) ->
+                  Error (Gap_stale { valid_until = vu })
+              | Error (Core.Not_yet_effective_until asof) ->
+                  Error (Gap_not_yet_effective { asof })
+              | Ok current ->
+                  Ok [ { cf_fact = current; cf_transaction_id = tx_id } ]))
+      | values ->
+          Error
+            (Gap_conflicting
+               { transaction_id = tx_id; values = List.rev values }))

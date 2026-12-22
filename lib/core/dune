@@ -1,4 +1,4 @@
 (library
  (name core)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60+26+27+32..39+60)))

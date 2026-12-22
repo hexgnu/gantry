@@ -14,12 +14,22 @@ val decode_error : ?message:string -> string -> decode_error
 val error_to_json : decode_error -> Yojson.Safe.t
 
 val ( >>= ) :
-  ('a, decode_error) result -> ('a -> ('b, decode_error) result) -> ('b, decode_error) result
+  ('a, decode_error) result ->
+  ('a -> ('b, decode_error) result) ->
+  ('b, decode_error) result
 
 val field : (string * Yojson.Safe.t) list -> string -> Yojson.Safe.t option
-val require_string : (string * Yojson.Safe.t) list -> string -> (string, decode_error) result
-val optional_string : (string * Yojson.Safe.t) list -> string -> (string option, decode_error) result
-val optional_int : (string * Yojson.Safe.t) list -> string -> (int option, decode_error) result
+
+val require_string :
+  (string * Yojson.Safe.t) list -> string -> (string, decode_error) result
+
+val optional_string :
+  (string * Yojson.Safe.t) list ->
+  string ->
+  (string option, decode_error) result
+
+val optional_int :
+  (string * Yojson.Safe.t) list -> string -> (int option, decode_error) result
 
 (* Timestamps have exactly one wire form: Unix epoch seconds as a
    finite JSON number. An ISO-8601 string gets its own explicit
@@ -29,4 +39,5 @@ val optional_int : (string * Yojson.Safe.t) list -> string -> (int option, decod
    infinity and accepts the NaN token) is also a decode error, since it
    would otherwise blow up far away in the response/commit serializer
    instead of in the request that supplied it. *)
-val optional_timestamp : (string * Yojson.Safe.t) list -> string -> (float option, decode_error) result
+val optional_timestamp :
+  (string * Yojson.Safe.t) list -> string -> (float option, decode_error) result

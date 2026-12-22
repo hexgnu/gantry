@@ -2,40 +2,39 @@
  (name main)
  (libraries core unix)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (executable
  (name reasoning_demo)
  (libraries core reasoning_backend unix yojson)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (executable
  (name llm_ground)
  (libraries core unix yojson)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (executable
  (name decide_demo)
  (libraries core decide unix testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (executable
  (name index_spike)
  (libraries sqlite3 unix yojson)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (executable
  (name decide_solve_demo)
  (libraries core decide reasoning_backend testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (executable
  (name rule_check)
  (flags
-  (:standard -warn-error +8)))
-
+  (:standard -warn-error +8+26+27+32..39+60)))

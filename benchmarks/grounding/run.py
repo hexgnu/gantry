@@ -93,8 +93,10 @@ def run_decide_axis() -> tuple[Run, Report]:
     calibration = load_judge_calibration_set()
     agreement = compute_judge_human_agreement(calibration)
     judging_enabled = agreement >= AGREEMENT_FLOOR
-    print(f"judge-human agreement {agreement:.4f} (floor {AGREEMENT_FLOOR}) -> "
-          f"judged grading {'enabled' if judging_enabled else 'WITHHELD'}")
+    print(
+        f"judge-human agreement {agreement:.4f} (floor {AGREEMENT_FLOOR}) -> "
+        f"judged grading {'enabled' if judging_enabled else 'WITHHELD'}"
+    )
 
     run = Run(
         run_id=f"decide-{int(time.time())}",
@@ -187,12 +189,12 @@ def main() -> None:
         )
     run, report = run_decide_axis()
 
-    out_path = f"report-{run.axis}.json"
+    out_path = Path(f"report-{run.axis}.json")
     # Both Run (raw_response/prompt_version/tokens per Outcome, model/temperature/
     # seed/judge provenance) and Report (the aggregated figures) are persisted:
     # writing only the Report would discard every raw LLM response and the
     # Run-level provenance the moment the process exited.
-    with open(out_path, "w") as f:
+    with out_path.open("w") as f:
         json.dump({"run": dataclasses.asdict(run), "report": dataclasses.asdict(report)}, f, indent=2, default=str)
     # Report written: the crash-recovery checkpoint has served its purpose.
     checkpoint_path(run.axis).unlink(missing_ok=True)

@@ -14,21 +14,29 @@ export type WireResponse = { id?: unknown; ok: boolean; result?: unknown; error?
 // that is unparseable, id-less, or carries an unknown id is poison
 // (session-fatal in index.ts), the same policy as a dead child.
 export type RouteOutcome =
-  | { kind: "deliver"; id: number; response: WireResponse }
-  | { kind: "poisoned"; reason: string };
+  { kind: "deliver"; id: number; response: WireResponse } | { kind: "poisoned"; reason: string };
 
 export function routeLine(line: string, isPending: (id: number) => boolean): RouteOutcome {
   let response: WireResponse;
   try {
     response = JSON.parse(line);
   } catch {
-    return { kind: "poisoned", reason: "bin/mcp emitted a line that is not JSON; its stdout stream is poisoned" };
+    return {
+      kind: "poisoned",
+      reason: "bin/mcp emitted a line that is not JSON; its stdout stream is poisoned",
+    };
   }
   if (typeof response.id !== "number") {
-    return { kind: "poisoned", reason: "bin/mcp emitted a response without a request id; its stdout stream is poisoned" };
+    return {
+      kind: "poisoned",
+      reason: "bin/mcp emitted a response without a request id; its stdout stream is poisoned",
+    };
   }
   if (!isPending(response.id)) {
-    return { kind: "poisoned", reason: `bin/mcp answered with unknown request id ${response.id}; its stdout stream is poisoned` };
+    return {
+      kind: "poisoned",
+      reason: `bin/mcp answered with unknown request id ${response.id}; its stdout stream is poisoned`,
+    };
   }
   return { kind: "deliver", id: response.id, response };
 }
@@ -50,9 +58,16 @@ export function toolResult(response: WireResponse) {
   const payload = response.ok ? response.result : response.error;
   const json = JSON.stringify(payload);
   const untrusted =
-    typeof payload === "object" && payload !== null && (payload as Record<string, unknown>).untrusted_content === true;
+    typeof payload === "object" &&
+    payload !== null &&
+    (payload as Record<string, unknown>).untrusted_content === true;
   return {
-    content: [{ type: "text" as const, text: untrusted ? `${UNTRUSTED_HEADER}\n${json}\n${UNTRUSTED_FOOTER}` : json }],
+    content: [
+      {
+        type: "text" as const,
+        text: untrusted ? `${UNTRUSTED_HEADER}\n${json}\n${UNTRUSTED_FOOTER}` : json,
+      },
+    ],
     isError: !response.ok,
   };
 }

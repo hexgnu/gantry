@@ -17,8 +17,38 @@ package = false
 testpaths = ["tests"]
 
 [tool.ruff]
-line-length = 110
+# 120 absorbs the long prose comments and test-case literals; ruff format
+# wraps actual code well short of it.
+line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I"]
+select = ["ALL"]
+ignore = [
+    "D",       # docstrings optional here; comments carry the why, not API docs
+    "ANN",     # dataclasses carry the real types; annotating every harness/test def is ceremony (pyright still checks)
+    "COM812",  # conflicts with ruff format's trailing-comma handling
+    "CPY001",  # no copyright headers in this repo
+    "EM101",   # inline exception messages are house style; assign-first is ceremony
+    "EM102",   # same, f-string variant
+    "TRY003",  # same: the message belongs on the raise line
+    "INP001",  # harness runs in place (tool.uv package = false); no package __init__ wanted
+    "PLR2004", # thresholds and expected counts are deliberately stated values
+    "TC001",   # TYPE_CHECKING import blocks hide real imports for zero runtime win here
+    "PLC0415", # condition modules read prompt files at import; axis runners import them late on purpose
+    "C901",    # build_report is one linear report assembly; splitting it adds ceremony
+    "PLR0912", # same function, branch count
+    "PLR0915", # same function, statement count
+    "PT018",   # compound asserts: pytest rewriting already shows each operand
+]
+
+[tool.ruff.lint.per-file-ignores]
+# S101: pytest asserts. ARG001/ARG005: monkeypatched stand-ins must match the
+# real callee's signature, keyword calls included, so unused params can't be renamed.
+"tests/*" = ["S101", "ARG001", "ARG005"]
+"run.py" = ["T201"]  # print is the CLI's output channel
+
+[tool.pyright]
+typeCheckingMode = "basic"
+venvPath = "."
+venv = ".venv"

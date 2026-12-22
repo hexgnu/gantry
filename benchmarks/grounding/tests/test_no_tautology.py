@@ -82,8 +82,7 @@ def test_kernel_is_perfect_on_unambiguous_scenarios():
         if classification != "true":
             wrong.append(f"{scenario.id}: predicted {predicted}, expected {actual}")
     assert not wrong, (
-        "decide_kernel missed unambiguous scenario(s), a kernel/scenario regression, not noise:\n"
-        + "\n".join(wrong)
+        "decide_kernel missed unambiguous scenario(s), a kernel/scenario regression, not noise:\n" + "\n".join(wrong)
     )
 
 

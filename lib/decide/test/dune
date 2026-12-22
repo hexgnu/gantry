@@ -2,28 +2,28 @@
  (name test_decide)
  (libraries core decide testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (test
  (name test_decide_qcheck)
  (libraries core decide qcheck)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (test
  (name test_gate)
  (libraries core decide testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (test
  (name test_solve_soundness)
  (libraries core decide reasoning_backend unix testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))
 
 (test
  (name test_solve_plan)
  (libraries core decide reasoning_backend unix testkit)
  (flags
-  (:standard -warn-error +8)))
+  (:standard -warn-error +8+26+27+32..39+60)))

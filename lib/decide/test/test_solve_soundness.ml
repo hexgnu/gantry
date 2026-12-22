@@ -6,26 +6,43 @@
 open Testkit
 
 let min_clearance clause entity min_feet =
-  Decide.Min_clearance { clause; entity; measured_attribute = "measured_clearance_ft"; min_feet = decimal min_feet }
+  Decide.Min_clearance
+    {
+      clause;
+      entity;
+      measured_attribute = "measured_clearance_ft";
+      min_feet = decimal min_feet;
+    }
 
 let () =
   (* A declared set of two non-conflicting requirements is Sound. *)
   check "sound: two independent requirements"
-    (match Solve.check_soundness ~rule_set_version:"test" [ min_clearance "1.1 HVAC clearance" "job_1" "5.0"; min_clearance "2.1 HVAC clearance" "job_2" "6.0" ] ~timeout_s:10
-    with
+    (match
+       Solve.check_soundness ~rule_set_version:"test"
+         [
+           min_clearance "1.1 HVAC clearance" "job_1" "5.0";
+           min_clearance "2.1 HVAC clearance" "job_2" "6.0";
+         ]
+         ~timeout_s:10
+     with
     | Ok Sound -> true
     | _ -> false);
 
   (* An empty declared set has no reachable inputs at all:
      still a definite Sound, never vacuous/undefined. *)
   check "sound: empty declared set is still a definite Sound"
-    (match Solve.check_soundness ~rule_set_version:"test" [] ~timeout_s:10 with Ok Sound -> true | _ -> false);
+    (match Solve.check_soundness ~rule_set_version:"test" [] ~timeout_s:10 with
+    | Ok Sound -> true
+    | _ -> false);
 
   (* Same clause id declared twice with different thresholds. *)
   check "unsound: duplicate clause id with conflicting parameters"
     (match
        Solve.check_soundness ~rule_set_version:"test"
-         [ min_clearance "1.1 HVAC clearance" "job_1" "5.0"; min_clearance "1.1 HVAC clearance" "job_1" "6.0" ]
+         [
+           min_clearance "1.1 HVAC clearance" "job_1" "5.0";
+           min_clearance "1.1 HVAC clearance" "job_1" "6.0";
+         ]
          ~timeout_s:10
      with
     | Ok (Unsound (Duplicate_clause { clause; conflicting_params })) ->
@@ -38,12 +55,18 @@ let () =
   check "unsound: overlapping scope with incompatible logic"
     (match
        Solve.check_soundness ~rule_set_version:"test"
-         [ min_clearance "1.1 HVAC clearance" "job_1" "5.0"; min_clearance "9.9 Some other clause" "job_1" "6.0" ]
+         [
+           min_clearance "1.1 HVAC clearance" "job_1" "5.0";
+           min_clearance "9.9 Some other clause" "job_1" "6.0";
+         ]
          ~timeout_s:10
      with
-    | Ok (Unsound (Overlapping_scope { clause_a; clause_b; entity; attribute })) ->
-        List.sort compare [ clause_a; clause_b ] = [ "1.1 HVAC clearance"; "9.9 Some other clause" ]
-        && entity = "job_1" && attribute = "measured_clearance_ft"
+    | Ok (Unsound (Overlapping_scope { clause_a; clause_b; entity; attribute }))
+      ->
+        List.sort compare [ clause_a; clause_b ]
+        = [ "1.1 HVAC clearance"; "9.9 Some other clause" ]
+        && entity = "job_1"
+        && attribute = "measured_clearance_ft"
     | _ -> false);
 
   (* Solve backend unreachable: never a silent Ok Sound. clingo
@@ -58,9 +81,12 @@ let () =
   Unix.putenv "GANTRY_CLINGO_PATH" "";
   check "backend unavailable: never a silent Ok Sound"
     (match
-       Solve.check_soundness ~rule_set_version:"test" [ min_clearance "1.1 HVAC clearance" "job_1" "5.0" ] ~timeout_s:10
+       Solve.check_soundness ~rule_set_version:"test"
+         [ min_clearance "1.1 HVAC clearance" "job_1" "5.0" ]
+         ~timeout_s:10
      with
-    | Error (Reasoning_backend.Backend_error _ | Reasoning_backend.Timeout) -> true
+    | Error (Reasoning_backend.Backend_error _ | Reasoning_backend.Timeout) ->
+        true
     | _ -> false);
 
   print_endline "OK: all lib/decide Solve.check_soundness assertions passed"

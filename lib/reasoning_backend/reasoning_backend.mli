@@ -51,11 +51,12 @@ val fact_of_current : Core.current_fact -> request_fact
 
 type request = {
   backend : backend;
-  query_kind : query_kind;  (* informational for clingo v1: clingo infers
+  query_kind : query_kind;
+      (* informational for clingo v1: clingo infers
                                optimization from #minimize in [program] *)
   facts : request_fact list;
-  program : string;  (* backend-native source: ASP for clingo *)
-  timeout_ms : int;  (* mandatory per ADR-0023: no wait-indefinitely *)
+  program : string; (* backend-native source: ASP for clingo *)
+  timeout_ms : int; (* mandatory per ADR-0023: no wait-indefinitely *)
 }
 
 (* ADR-0023's response envelope, payload riding the status: status=ok
@@ -74,7 +75,6 @@ type status =
 (* Hard cap on bytes read from the solver before it is killed. Protects
    the caller from a runaway/hostile binary filling memory. *)
 val output_cap_bytes : int
-
 val solve : request -> status
 
 (* Direct path over an already-written program file, retained for
@@ -82,7 +82,6 @@ val solve : request -> status
    files and fact lowering). Same invocation/cap/timeout code as
    [solve]. *)
 val run_clingo : program_file:string -> timeout_s:int -> status
-
 val describe : status -> string
 
 (* ADR-0023 wire forms, exact field names. [request_to_json]:

@@ -5,10 +5,7 @@
    isn't a runtime surprise; it's a compile error at rule-authoring
    time. *)
 
-type equipment_type =
-  | Breaker_panel
-  | Transformer
-  | Fiber_splice_box
+type equipment_type = Breaker_panel | Transformer | Fiber_splice_box
 
 (* The "compliance rule": what's required before work can proceed,
    per equipment type. This is the thing a human authors/edits when a
@@ -22,7 +19,8 @@ let required_ppe : equipment_type -> string list = function
 let () =
   List.iter
     (fun (label, equipment) ->
-      Printf.printf "%s: %s\n" label (String.concat ", " (required_ppe equipment)))
+      Printf.printf "%s: %s\n" label
+        (String.concat ", " (required_ppe equipment)))
     [
       ("breaker_panel", Breaker_panel);
       ("transformer", Transformer);
