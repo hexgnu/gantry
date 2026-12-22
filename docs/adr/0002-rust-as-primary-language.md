@@ -22,7 +22,7 @@ The symbolic-AI ecosystem we're integrating is split across languages:
 - Lean 4: compiles to C, exposes a C FFI; the language itself is not Rust.
 
 So no single existing runtime (JVM, Python, etc.) is a native host for all
-four stages — everything is an FFI boundary from *some* host language.
+four stages: everything is an FFI boundary from *some* host language.
 Given that, the choice is about the best host for *orchestrating* C ABIs
 and owning the custom pieces we have to build ourselves (the IR, the
 Infer-stage Datalog/RETE engine, the Decide-stage policy engine).
@@ -57,7 +57,7 @@ Non-Rust components remain non-Rust where it's the correct tool:
   which compiles to Rust-hosted IR, not Rust source.
 
 ## Consequences
-- We give up "just use Drools" — the Decide stage is a from-scratch build
+- We give up "just use Drools": the Decide stage is a from-scratch build
   (ADR-0006), not a wrapped JVM dependency. This is real cost, paid
   deliberately for deployment simplicity and audit-story coherence.
 - Rust's symbolic-AI library ecosystem is immature (no mature native RETE,

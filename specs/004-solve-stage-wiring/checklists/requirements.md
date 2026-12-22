@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Solve-Stage Wiring — Rule-Set Soundness + Evidence-Capture Planning
+# Specification Quality Checklist: Solve-Stage Wiring, Rule-Set Soundness + Evidence-Capture Planning
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-21

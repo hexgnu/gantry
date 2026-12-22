@@ -1,7 +1,7 @@
-# ADR-0004: Infer Stage — Incremental Datalog Engine (RETE-Style Matching), Built Native
+# ADR-0004: Infer Stage: Incremental Datalog Engine (RETE-Style Matching), Built Native
 
 ## Status
-Proposed — Amended by [ADR-0013](0013-reasoning-agent-pluggable-backend.md)
+Proposed, Amended by [ADR-0013](0013-reasoning-agent-pluggable-backend.md)
 (from-scratch RETE commitment should be checked against existing
 incremental-Datalog-with-provenance options such as Soufflé/CozoDB before
 build start; see also the OCaml language note below). Genuinely an
@@ -11,14 +11,14 @@ incremental matching, stratified negation only) is unchanged; what's
 deprioritized is building that engine from scratch now, not the chosen
 semantics themselves. `specs/003-telecom-field-compliance`'s v1 scope
 (batch re-derivation, no incremental engine needed yet) doesn't reverse
-this ADR either — it's a feature deliberately scoped not to need this
+this ADR either: it's a feature deliberately scoped not to need this
 stage's full capability yet, not evidence this ADR's decision changed.
 
 ## Context
 The Infer stage derives new facts from a base fact set (e.g., LLM-extracted
 claims, document fields, prior conversation turns) plus Horn-clause rules,
 and must do so incrementally as new facts stream in from an ongoing
-agent/LLM interaction — re-deriving everything from scratch on every new
+agent/LLM interaction: re-deriving everything from scratch on every new
 fact is both too slow and the wrong execution model for a live agent loop.
 
 RETE is the classical algorithm for this (reused facts, incremental
@@ -42,7 +42,7 @@ Infer stage to OCaml. Read "native Rust incremental Datalog evaluator" as
 (`Term[Ungrounded] -> Term[Grounded]`, ADR-0011/ADR-0014) rather than
 against Rust's trait/ownership system. The semantics commitment below
 (semi-naive evaluation + RETE-style incremental matching, stratified
-negation only) is unaffected by the language switch — only the host
+negation only) is unaffected by the language switch: only the host
 language and the candidate libraries evaluated in a follow-up spike
 (`ascent`/`crepe`/`differential-dataflow` were Rust-specific and should be
 re-evaluated against OCaml-ecosystem equivalents, alongside the
@@ -61,13 +61,13 @@ RETE's native production-rule semantics.
 
 We take design inspiration from `ascent`/`crepe` (Datalog-in-Rust macro
 approach) and `differential-dataflow` (incremental dataflow execution
-model) but do not depend on either directly as of v0 — both are evaluated
+model) but do not depend on either directly as of v0: both are evaluated
 as a *library* dependency in a follow-up spike before committing; this ADR
 commits to the semantics and execution model, not yet to a specific
 upstream crate.
 
 ## Consequences
-- This is a real build, not a wrapper — budget accordingly. It is the
+- This is a real build, not a wrapper: budget accordingly. It is the
   second-largest native-engineering investment in the system after the
   IR/compiler itself.
 - We get full control over fact provenance tracking (which base facts and

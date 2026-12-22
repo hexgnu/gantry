@@ -1,7 +1,7 @@
 # ADR-0011: OCaml as the Primary Implementation Language
 
 ## Status
-Accepted — Amended by [ADR-0019](0019-gadt-phase-lattice.md) (the phase
+Accepted, Amended by [ADR-0019](0019-gadt-phase-lattice.md) (the phase
 lattice is four phases, not the three sketched here)
 
 ## Context
@@ -12,7 +12,7 @@ correctness pitch with a GC'd runtime, and (b) Rust was the best available
 host for orchestrating the C ABIs of Clingo, Z3/cvc5, and Lean 4.
 
 Two things have changed since that decision, and neither required new
-research — both were already visible in this repo's own specs:
+research. Both were already visible in this repo's own specs:
 
 1. **The co-location premise doesn't hold.** [Spec
    001](../../specs/001-fact-grounding-log/spec.md) defines Gantry's actual
@@ -34,7 +34,7 @@ What's still true from ADR-0002, and this ADR does not dispute:
   founder, this is a real cost, paid deliberately.
 
 What's new in favor of OCaml, and this is the actual reason, not a
-secondary one — **GADTs let the shared IR encode grounding as a type-level
+secondary one: **GADTs let the shared IR encode grounding as a type-level
 state machine, not a runtime convention.** The risk a from-scratch Lean4
 proof layer turned out not to close (see [ADR-0012](0012-drop-prove-lean4-stage.md))
 is garbage-in-proof-out: nothing stopped an ungrounded or stale fact from
@@ -53,13 +53,13 @@ type _ term =
 ```
 
 A function that only accepts `decide_approved term` cannot be called with
-an `ungrounded term` — not "shouldn't," cannot, at compile time, regardless
+an `ungrounded term`: not "shouldn't," cannot, at compile time, regardless
 of which reasoning backend (symbolic solver or LLM agent, see
 [ADR-0013](0013-reasoning-agent-pluggable-backend.md)) produced the
 candidate value. Rust's type system can approximate this with phantom
 types and sealed traits, but OCaml's exhaustiveness-checked pattern
 matching over GADT constructors is where this pattern is idiomatic, not
-bolted on. This is the actual engineering payoff of the language switch —
+bolted on. This is the actual engineering payoff of the language switch:
 everything else below is secondary.
 
 Supporting, secondary reasons:
@@ -69,7 +69,7 @@ Supporting, secondary reasons:
   tables. OCaml's home turf independent of the GADT argument above.
 - The Prove/Lean4 stage is dropped from v1 per ADR-0012, which removes what
   was previously the strongest *language-specific* argument for staying
-  close to Lean's own ML-family tooling — the GADT-grounding-gate argument
+  close to Lean's own ML-family tooling. The GADT-grounding-gate argument
   above does not depend on Prove existing at all, and is the reason this
   ADR still holds without it.
 
@@ -82,9 +82,9 @@ Solve, and any further reasoning/inference backend reached by shelling out
 per ADR-0013, is an explicit, deliberate exception, not an oversight:
 Clingo (ASP) and Z3/cvc5 (SMT) are both C-ABI libraries with mature Rust
 bindings and, at best, second-class OCaml bindings. These stay boundary
-components — implemented either as a small Rust helper the OCaml core
+components (implemented either as a small Rust helper the OCaml core
 drives over a process/IPC boundary, or as direct subprocess invocation of
-the `clingo` / `z3` CLIs, or an out-of-process LLM-based reasoning agent —
+the `clingo` / `z3` CLIs, or an out-of-process LLM-based reasoning agent),
 decided when that stage is actually built, not speculatively now. Either
 way, the reasoning backend's output must re-enter through the typed gate
 (cannot be constructed as a `grounded`/`decide_approved` term except by
@@ -93,13 +93,13 @@ the checking functions) before anything downstream trusts it.
 ## Consequences
 - `Cargo.toml` and `crates/` are replaced by a `dune-project` and a dune
   workspace, structure to be specified in its own ADR when the conversion
-  is actually carried out. No source is lost in the conversion — the
+  is actually carried out. No source is lost in the conversion: the
   existing crates contain no logic, only doc comments describing what each
   stage must do.
 - We take on hand-rolled or community `ctypes` bindings for whichever
   Solve-stage integration path is chosen later. This is real, budgeted
   work, same category of cost ADR-0002 already flagged for Rust's Clingo
-  bindings — it moves, it doesn't disappear.
+  bindings: it moves, it doesn't disappear.
 - If Gantry hires beyond its founder, OCaml's smaller hiring pool is a real
   constraint ADR-0002 correctly identified; this ADR accepts that cost in
   exchange for GADT-typed IR and compiler-shaped ergonomics across four of

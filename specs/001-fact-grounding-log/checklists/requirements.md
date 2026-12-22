@@ -31,7 +31,7 @@
 
 ## Notes
 
-- All items pass on first draft; no [NEEDS CLARIFICATION] markers were needed — the
+- All items pass on first draft; no [NEEDS CLARIFICATION] markers were needed; the
   prior conversation (choice of an append-only EAVT-style log, MCP-shaped tool
   surface, developer-adoption-first scoping) resolved the decisions that would
   otherwise have required clarification, so they're captured as Assumptions

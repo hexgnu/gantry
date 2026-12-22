@@ -15,16 +15,16 @@ without a rewrite.
 ## Decision
 A single Cargo workspace, one crate per pipeline concern:
 
-- `gantry-core` — shared Fact/Term IR, provenance types, no FFI deps.
-- `gantry-lang` — GSL parser + lowering passes to each stage's IR; depends
+- `gantry-core`: shared Fact/Term IR, provenance types, no FFI deps.
+- `gantry-lang`: GSL parser + lowering passes to each stage's IR; depends
   on `gantry-core` only.
-- `gantry-infer` — incremental Datalog/RETE-style engine (ADR-0004).
-- `gantry-solve` — ASP (Clingo FFI) + SMT (Z3/cvc5) backends (ADR-0005);
+- `gantry-infer`: incremental Datalog/RETE-style engine (ADR-0004).
+- `gantry-solve`: ASP (Clingo FFI) + SMT (Z3/cvc5) backends (ADR-0005);
   FFI/linking isolated here.
-- `gantry-decide` — DMN-inspired decision-table engine (ADR-0006).
-- `gantry-prove` — Lean 4 subprocess bridge + proof-obligation translation
+- `gantry-decide`: DMN-inspired decision-table engine (ADR-0006).
+- `gantry-prove`: Lean 4 subprocess bridge + proof-obligation translation
   (ADR-0007).
-- `gantry-cli` — binary crate wiring the pipeline end-to-end; the only
+- `gantry-cli`: binary crate wiring the pipeline end-to-end; the only
   crate that depends on all of the above.
 
 Integration/example GSL programs live under `/examples`, not inside any
@@ -38,6 +38,6 @@ dependency.
   `gantry-decide`.
 - `gantry-core` and `gantry-lang` having zero FFI dependencies keeps the
   IR/compiler fast to iterate on and easy to fuzz/property-test.
-- This layout anticipates (but does not build) a future service wrapper —
+- This layout anticipates (but does not build) a future service wrapper:
   `gantry-cli` could later be joined by a `gantry-server` crate without
   touching the stage crates.

@@ -1,10 +1,10 @@
-# ADR-0006: Decide Stage — Native DMN-Inspired Policy/Decision Engine
+# ADR-0006: Decide Stage: Native DMN-Inspired Policy/Decision Engine
 
 ## Status
 Superseded by [ADR-0017](0017-decide-stage-v2-structural-soundness.md)
 
 ## Context
-The Decide stage is where business/compliance policy logic lives — the
+The Decide stage is where business/compliance policy logic lives: the
 layer a risk officer or compliance team actually reads and signs off on
 (e.g. "if claim amount exceeds $X and prior denial reason is in {set},
 route to manual review"). Given ADR-0002 (Rust, not JVM), Drools itself is
@@ -28,7 +28,7 @@ Collect) as the execution model for GSL's `policy`/`decision` blocks,
 authored in GSL's own concrete syntax rather than DMN XML. The engine
 consumes Infer-stage facts and Solve-stage results as its evaluation
 context and must produce, for every decision, a full execution trace: which
-rows/rules fired, in what order, against what input values — not just the
+rows/rules fired, in what order, against what input values, not just the
 output. This trace is both a UX requirement (explainability to a human
 compliance reviewer) and a build input to the Prove stage's proof
 obligation.
@@ -39,12 +39,12 @@ semantics where there's no reason to diverge.
 
 ## Consequences
 - This is a from-scratch build, same cost profile as the Infer stage, but
-  smaller in scope — decision tables + hit policies are a well-bounded
+  smaller in scope: decision tables + hit policies are a well-bounded
   problem compared to general incremental Datalog evaluation.
 - Picking DMN semantics (vs. inventing our own) buys faster trust with
   compliance-side buyers who may already know DMN from Pega/IBM tooling,
   and gives us a credible answer to "is this standards-based?" in sales
   conversations.
-- Full execution traces are mandatory output, not optional telemetry —
+- Full execution traces are mandatory output, not optional telemetry:
   treat trace completeness as a correctness requirement with test coverage,
   not a logging afterthought.

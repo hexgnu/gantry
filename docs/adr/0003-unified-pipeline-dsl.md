@@ -4,13 +4,13 @@
 Superseded by [ADR-0016](0016-unified-pipeline-dsl-v2.md)
 
 ## Context
-The four symbolic paradigms we want to offer — forward-chaining/Datalog
+The four symbolic paradigms we want to offer (forward-chaining/Datalog
 inference, ASP/SMT constraint solving, rule/policy decisioning, and
-machine-checked proof — each have their own mature, independent surface
+machine-checked proof) each have their own mature, independent surface
 languages (Drools DRL, Clingo's ASP dialect, SMT-LIB2, Lean 4 tactic/term
 syntax). Asking a customer's compliance/risk team to author policy in four
 different languages, and to manually keep the translations between them
-consistent, defeats the point of "grounding" — the seams between stages
+consistent, defeats the point of "grounding": the seams between stages
 become exactly where silent drift and ungrounded claims creep back in.
 
 We also need the stages to compose as a *pipeline*, not four disconnected
@@ -48,7 +48,7 @@ proof certificate at the end.
   enough to round-trip into Horn-clause-like facts/rules (Infer), ASP
   programs with choice/preference (Solve), decision-table policy logic
   (Decide), and sorted first-order logic suitable for Lean elaboration
-  (Prove) — without silent loss of meaning at any lowering step. This is
+  (Prove), without silent loss of meaning at any lowering step. This is
   the single riskiest technical bet in the architecture and needs its own
   spec (`docs/spec/pipeline-spec.md`) kept current as ground truth.
 - GSL is new surface syntax customers must learn. We mitigate this by
@@ -58,5 +58,5 @@ proof certificate at the end.
 - Because translation is lossy-risk by construction, every pipeline run
   that reaches the Prove stage must emit a human-readable trace showing
   which Infer facts, Solve model, and Decide rule firings the final proof
-  obligation was built from — not just the proof result. This is a product
+  obligation was built from, not just the proof result. This is a product
   requirement, not just a debugging nicety, given the audit use case.

@@ -1,4 +1,4 @@
-# ADR-0007: Prove Stage — Lean 4 as the Trusted Proof Kernel
+# ADR-0007: Prove Stage: Lean 4 as the Trusted Proof Kernel
 
 ## Status
 Superseded by [ADR-0012](0012-drop-prove-lean4-stage.md)
@@ -8,8 +8,8 @@ The entire differentiation thesis of Gantry versus "LLM + guardrails" or
 "LLM + RAG" competitors is that a decision can ship with an artifact a
 *third party* (auditor, regulator, opposing counsel) can independently
 check, without trusting Gantry's runtime or the LLM that produced the
-initial claims. That requires a small, trusted proof-checking kernel —
-exactly what interactive theorem provers (Lean, Coq, Isabelle) are for —
+initial claims. That requires a small, trusted proof-checking kernel,
+exactly what interactive theorem provers (Lean, Coq, Isabelle) are for,
 rather than "we ran our verifier and it said yes."
 
 Lean 4 specifically: small trusted kernel, an active and fast-growing
@@ -24,7 +24,7 @@ smaller momentum in the specific "LLM-assisted automation" niche we need
 for proof obligations to be tractable at product scale rather than
 requiring a human prover for every decision.
 
-Lean 4 is not Rust — it compiles to C and exposes a C ABI, but proof
+Lean 4 is not Rust: it compiles to C and exposes a C ABI, but proof
 scripts/tactics are Lean code, and the proof-checking kernel is Lean's own
 runtime, not something we reimplement in Rust (reimplementing a proof
 kernel would itself undermine the "trusted kernel" premise).
@@ -49,7 +49,7 @@ to be a real product constraint.
 - Not every obligation will auto-discharge; the product must gracefully
   degrade to "decision made, proof obligation pending/unresolved" rather
   than blocking the pipeline, with that status itself visible in the audit
-  trace — an honest "we couldn't prove this" is strictly better for the
+  trace. An honest "we couldn't prove this" is strictly better for the
   trust story than silently skipping the Prove stage.
 - Subprocess integration adds latency (process spawn, serialization) that
   in-process FFI would avoid; acceptable at v0 because Prove-stage calls

@@ -1,18 +1,18 @@
-# ADR-0016: Unified Specification Language Compiling to Infer/Solve/Decide (Prove Dropped) — v2
+# ADR-0016: Unified Specification Language Compiling to Infer/Solve/Decide (Prove Dropped), v2
 
 ## Status
-Accepted — Supersedes [ADR-0003](0003-unified-pipeline-dsl.md)
+Accepted, Supersedes [ADR-0003](0003-unified-pipeline-dsl.md)
 
 Implementation status (2026-12-21): the GADT phase lattice this ADR
-depends on is 2 of 4 phases implemented — `ungrounded`/`grounded` exist
+depends on is 2 of 4 phases implemented: `ungrounded`/`grounded` exist
 in `lib/core`; `reasoning_candidate`/`decide_approved` do not exist as
 types yet (see [ADR-0019](0019-gadt-phase-lattice.md)). GSL itself
 (`lib/lang`) is an unimplemented stub.
 
 ## Context
 [ADR-0003](0003-unified-pipeline-dsl.md) committed to a single spec
-language (GSL) compiling to four fixed stages — Infer, Solve, Decide,
-Prove — with a Lean 4 proof certificate as "the flagship product
+language (GSL) compiling to four fixed stages (Infer, Solve, Decide,
+Prove) with a Lean 4 proof certificate as "the flagship product
 experience." Three later decisions, all from the same 2026-12-17 session,
 each reverse or materially change a load-bearing part of that body, not
 just its status line:
@@ -33,7 +33,7 @@ just its status line:
 
 Per [ADR-0001](0001-record-architecture-decisions.md)'s own rule, this is
 a changed mind on the core decision (how many stages, what the flagship
-claim is, what the IR fundamentally is), not a partial amendment — it
+claim is, what the IR fundamentally is), not a partial amendment: it
 gets a full superseding ADR, per [ADR-0015](0015-amended-by-status-value.md)'s
 distinction between `Amended by` and `Superseded by`.
 
@@ -67,7 +67,7 @@ decide`, where each stage's output becomes part of the next stage's input
 context. Stages are independently invocable (a customer can run
 Infer-only, or Infer+Solve). **The v1 flagship product experience is
 Infer+Decide (optionally +Solve), emitting a deterministic, replayable
-decision trace — not a proof certificate.**
+decision trace, not a proof certificate.**
 
 ## Consequences
 - The hard engineering problem remains the IR, but its risk profile has
@@ -75,14 +75,14 @@ decision trace — not a proof certificate.**
   first-order logic, which removes the single least-tractable lowering
   target ADR-0003 originally required. It still must round-trip losslessly
   (or with explicit, surfaced loss) between Horn-clause facts/rules, ASP/
-  SMT, and decision-table logic — see `docs/spec/pipeline-spec.md` §3,
+  SMT, and decision-table logic: see `docs/spec/pipeline-spec.md` §3,
   kept current as ground truth.
 - GSL is still new surface syntax customers must learn; same mitigation as
   ADR-0003 (each block kind reads like its target paradigm's idioms).
 - Every pipeline run must still emit a human-readable trace showing which
   Infer facts, Solve/reasoning-backend result, and Decide rule firings
-  produced the final decision — now in service of deterministic replay and
+  produced the final decision, now in service of deterministic replay and
   structural-soundness review, not proof-obligation construction.
 - ADR-0003 remains on disk, unedited, as historical record of the original
-  four-stage bet and why it was wrong — see its own Status line pointing
+  four-stage bet and why it was wrong: see its own Status line pointing
   here.

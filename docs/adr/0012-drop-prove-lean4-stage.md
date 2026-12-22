@@ -15,7 +15,7 @@ angles:
 
 1. **The certificate can be vacuous.** This repo's own worked example in
    `docs/spec/pipeline-spec.md` §3 is provable by inspecting the Decide
-   table alone — it needs no prover. ADR-0007's own graceful-degradation
+   table alone: it needs no prover. ADR-0007's own graceful-degradation
    policy ("decision made, proof obligation pending/unresolved" rather than
    blocking) creates direct selection pressure for authors to weaken
    invariants until they auto-discharge, since nothing in the architecture
@@ -30,20 +30,20 @@ angles:
    fact from Infer produces a proof term exactly as valid, and exactly as
    third-party-checkable, as a correct one. The IR as specified has no
    representation of fact *freshness* (no `asof`, no TTL, no provenance
-   class on a term) — which is precisely the failure mode in the
+   class on a term), which is precisely the failure mode in the
    safety-critical examples motivating this whole project (a
    "de-energized" fact that was true when asserted, false when acted on).
    The proof layer is strongest exactly where the risk isn't, and silent
    exactly where it is.
 3. **It can make things worse, not better.** A green certificate shifts a
-   human reviewer from checking the answer to checking the badge —
+   human reviewer from checking the answer to checking the badge:
    automation bias, with a more authoritative-looking badge than a plain
    LLM answer would have carried. Laundering a wrong answer into something
    that *looks* more trustworthy than "no answer" is a worse outcome than
    shipping without the proof layer at all.
 4. **It targets the stage with no uncertainty and ignores the one with
    all of it.** Decide, as specified (ADR-0006), is a deterministic
-   decision table with a mandatory execution trace — given its facts and
+   decision table with a mandatory execution trace. Given its facts and
    its table, the decision is already its own proof. Certifying it in Lean
    proves either a tautology or that the evaluator implements hit-policy
    semantics correctly, which is a differential-testing problem against a
@@ -54,7 +54,7 @@ angles:
 5. **It is also the least buildable piece**, independent of whether it's
    worth building: automatic, correct proof-obligation generation from
    spec IR is closer to an open research problem than a bounded
-   engineering task, with no clear completion criterion — the opposite of
+   engineering task, with no clear completion criterion: the opposite of
    Infer/Decide/Solve, which are each hard but bounded.
 
 "Third-party checkable without trusting Gantry's runtime" (ADR-0007's core
@@ -66,14 +66,14 @@ own compiler, not Lean's.
 
 ## Decision
 The Prove stage, and Lean 4 as a dependency, is dropped from v1 entirely.
-ADR-0007 is superseded, not amended — this is not "defer the hard part,"
+ADR-0007 is superseded, not amended: this is not "defer the hard part,"
 it is "this mechanism doesn't deliver the claim it was meant to deliver,
 as specified."
 
 What replaces it: "grounded and provable," as a v1 claim, narrows to two
 things Gantry can actually deliver and check mechanically:
 - **Deterministic replay**: facts stored with provenance and an `asof`
-  validity window (closing the gap identified in finding 2 above — this
+  validity window (closing the gap identified in finding 2 above: this
   is now a required IR change, not optional), a versioned rule set, and
   bit-identical re-execution against historical input. This is the actual
   differentiator a plain LLM-plus-eval-harness cannot offer at any price,
@@ -85,7 +85,7 @@ things Gantry can actually deliver and check mechanically:
   (ADR-0005/ADR-0013) rather than requiring a new subsystem, and the cost
   amortizes across every decision made under that rule version.
 
-A future Prove/Lean4 stage is not ruled out permanently — it becomes a
+A future Prove/Lean4 stage is not ruled out permanently: it becomes a
 v1.1+/v2 question, revisited only if a design partner explicitly refuses
 to sign off without a formal proof artifact specifically (not "wants more
 assurance," which the two mechanisms above already address), and only
@@ -96,11 +96,11 @@ with the fact-freshness and premise-fidelity gaps above closed first.
   library plan. No Lean 4 hiring need for v1.
 - The IR (`gantry-core`) must represent fact validity windows and
   provenance class (measured / attested / derived / LLM-extracted) as
-  first-class, not metadata — this is now required for Infer, not
+  first-class, not metadata: this is now required for Infer, not
   optional, and is a direct input to [ADR-0011](0011-ocaml-as-primary-language.md)'s
   GADT-indexed grounding gate.
 - The GTM claim shifts from "machine-checked proof certificate" to
-  "deterministic, replayable, structurally-sound decision trail" — a
+  "deterministic, replayable, structurally-sound decision trail": a
   smaller, honest claim, not a weaker product: it's the thing this
   session's panel confirmed a telecom/ops buyer would actually recognize
   as solving their stated problem (traceability), versus a proof artifact

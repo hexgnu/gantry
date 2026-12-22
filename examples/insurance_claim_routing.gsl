@@ -1,5 +1,5 @@
 // Worked example referenced by docs/spec/pipeline-spec.md §5.
-// NOTE: GSL syntax is not yet implemented/parseable — this file documents
+// NOTE: GSL syntax is not yet implemented/parseable: this file documents
 // the target syntax for gantry-lang's grammar work. The insurance framing
 // is historical: ADR-0010 (insurance beachhead) is superseded by ADR-0024
 // (telecom field compliance); this stays as the GSL illustration, not
