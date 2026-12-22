@@ -1,5 +1,13 @@
 (test
  (name test_factlog)
+ (modules test_factlog)
  (libraries core factlog qcheck unix)
+ (flags
+  (:standard -warn-error +8)))
+
+(executable
+ (name bench_find)
+ (modules bench_find)
+ (libraries core factlog unix)
  (flags
   (:standard -warn-error +8)))
