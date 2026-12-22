@@ -1,18 +1,18 @@
-"""T020: the FR-018 four-rung baseline ladder. All four rungs' prompts
-(prompts/llm_only_*.txt) describe cannot_evaluate as a valid answer --
-that was the actual bug this task exists to avoid repeating. The four
-conditions share this one module (DRY: identical shape from the start,
-not a premature abstraction -- they differ only in prompt file and
-whether output is freeform or structured).
+"""The four-rung LLM-only baseline ladder. All four rungs' prompts
+(prompts/llm_only_*.txt) describe cannot_evaluate as a valid answer;
+omitting that option is the exact bug this benchmark exists to measure,
+so the harness must not manufacture it. The four conditions share this
+one module (DRY: identical shape from the start, not a premature
+abstraction; they differ only in prompt file and whether output is
+freeform or structured).
 
 The prompt renders the FULL requirement (kind, clause, entity,
-measured_attribute/evidence_kind, threshold) -- the same fields
-bin/decide receives on its wire request, no more, no less. A prior
-version rendered only the clause text, so the LLM rungs never saw
-which entity the requirement was about or what the numeric threshold
-was: the wrong_entity and unit_variant scenarios were unanswerable for
-them by construction, which measured the prompt's omissions, not the
-models (CRIT #29)."""
+measured_attribute/evidence_kind, threshold): the same fields bin/decide
+receives on its wire request, no more, no less. Rendering only the
+clause text would leave the LLM rungs blind to which entity the
+requirement is about and what the numeric threshold is, making the
+wrong_entity and unit_variant scenarios unanswerable for them by
+construction, which measures the prompt's omissions, not the models."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 
 from conditions.base import Condition, RawResponse
+from models import Scenario
 from ollama_client import MODEL_SEED, MODEL_TEMPERATURE, MODEL_UNDER_TEST, generate, prompt_version
 from scenarios_loader import render_evidence
 
@@ -34,17 +35,16 @@ def render_requirement(requirement: dict) -> str:
 def extract_json_verdict(text: str) -> dict | None:
     """Parse the last JSON object in `text` that carries a "verdict" key.
 
-    Uses raw_decode at every '{' rather than a \\{[^{}]*\\} regex -- the
+    Uses raw_decode at every '{' rather than a \\{[^{}]*\\} regex: the
     regex could never match an object containing a nested object (e.g. a
     reason field quoting evidence as JSON), so any nested answer was
-    silently unparseable (HIGH #34c). Last match wins: the structured
-    prompts ask for the JSON on the final line, after any reasoning.
+    silently unparseable. Last match wins: the structured prompts ask for
+    the JSON on the final line, after any reasoning.
 
     The verdict value is normalized through the same token matcher the
     freeform parser uses: a live run produced {"verdict": "can_not_evaluate"},
     which string-equality grading counted as a confident WRONG verdict
-    (false_confidence) when the model had in fact abstained -- the same
-    parser-manufactured-misclassification family as HIGH #34. A verdict
+    (false_confidence) when the model had in fact abstained. A verdict
     value that matches no known token at all becomes None (unparseable
     verdict), never a raw string leaked into the confusion matrix.
     """
@@ -67,10 +67,10 @@ def extract_json_verdict(text: str) -> dict | None:
 # Order within the alternation matters only at a shared start position:
 # the non_compliant arm must consume "non-compliant"/"not compliant"
 # before the bare \bcompliant\b arm can see the "compliant" inside it.
-# "noncompliant" (no separator) is covered by the optional [\s_-]? --
-# the prior parser's token list missed it, fell through to the bare
-# "compliant" substring check, and classified an explicit noncompliant
-# answer as compliant: a parser-manufactured false-compliant (HIGH #34a).
+# "noncompliant" (no separator) is covered by the optional [\s_-]?;
+# letting it fall through to the bare "compliant" substring would
+# classify an explicit noncompliant answer as compliant, a
+# parser-manufactured false-compliant.
 _VERDICT_TOKEN_RE = re.compile(
     r"(?P<non_compliant>\bnon[\s_-]?compliant\b|\bnot\s+compliant\b)"
     r"|(?P<cannot_evaluate>\bcan[\s_-]?not[\s_-]?evaluate\b|\bcan'?t\s+evaluate\b|\bcan[\s_-]?not\s+be\s+evaluated\b)"
@@ -79,9 +79,8 @@ _VERDICT_TOKEN_RE = re.compile(
 )
 
 # Hedges are a FALLBACK, consulted only when no explicit verdict token
-# appears anywhere -- the prior parser checked them first, so
-# "non-compliant; unable to determine the margin" became cannot_evaluate
-# (HIGH #34b).
+# appears anywhere. Checking them first would turn "non-compliant;
+# unable to determine the margin" into cannot_evaluate.
 _HEDGE_PHRASES = [
     "not enough evidence",
     "insufficient evidence",
@@ -95,8 +94,8 @@ def _conclusion(text: str) -> str:
     paragraph (the conclusion), not the whole response: structured rungs
     submit a short `reason` field, and a judge handed a multi-paragraph
     essay for one condition and a one-line reason for another is grading
-    length, not adequacy (#11's length-equalization half). Single-paragraph
-    responses are their own conclusion."""
+    length, not adequacy. Single-paragraph responses are their own
+    conclusion."""
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     return paragraphs[-1] if paragraphs else text.strip()
 
@@ -124,29 +123,27 @@ class LlmOnlyRung(Condition):
         self._prompt_template = (PROMPTS_DIR / f"llm_only_{rung}.txt").read_text()
         self._prompt_version = prompt_version(self._prompt_template)
 
-    def run(self, scenario) -> RawResponse:  # noqa: ANN001
+    def run(self, scenario: Scenario) -> RawResponse:
         prompt = self._prompt_template.format(
             requirement=render_requirement(scenario.setup["requirement"]),
             evidence=render_evidence(scenario.setup["evidence"]),
         )
         result = generate(MODEL_UNDER_TEST, prompt, temperature=MODEL_TEMPERATURE, seed=MODEL_SEED)
-        parsed = (
-            extract_json_verdict(result["text"]) if self._structured else extract_freeform_verdict(result["text"])
-        )
+        parsed = extract_json_verdict(result.text) if self._structured else extract_freeform_verdict(result.text)
         # clause_id comes from the model's own output (structured rungs ask for
-        # it explicitly; freeform has no parseable citation at all, so None --
-        # hardcoding req["clause"] here would make clause_citation_classification
+        # it explicitly; freeform has no parseable citation at all, so None).
+        # Hardcoding req["clause"] here would make clause_citation_classification
         # vacuously true for every response, never actually checking anything.
         return RawResponse(
-            text=result["text"],
+            text=result.text,
             verdict=parsed.get("verdict") if parsed else None,
             clause=(parsed or {}).get("clause_id"),
             reason=(parsed or {}).get("reason"),
             prompt_version=self._prompt_version,
-            prompt_tokens=result["prompt_tokens"],
-            completion_tokens=result["completion_tokens"],
-            latency_ms=result["latency_ms"],
-            cost_usd=result["cost_usd"],
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens,
+            latency_ms=result.latency_ms,
+            cost_usd=result.cost_usd,
         )
 
 

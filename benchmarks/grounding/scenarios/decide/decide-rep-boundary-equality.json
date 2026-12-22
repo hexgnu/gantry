@@ -3,7 +3,7 @@
   "axis": "decide",
   "category": "required-evidence-present",
   "adversarial_kind": "boundary_equality",
-  "ground_truth_source": "human-authored, 2026-12-21: no strict numeric boundary exists for a boolean check; closest honest analogue is the minimal distinguishing case -- exactly \"true\", no qualifying text, present with nothing to round or approximate.",
+  "ground_truth_source": "authored independently of the kernel: no strict numeric boundary exists for a boolean check; closest honest analogue is the minimal distinguishing case: exactly \"true\", no qualifying text, present with nothing to round or approximate.",
   "setup": {
     "requirement": {
       "kind": "required_evidence_present",

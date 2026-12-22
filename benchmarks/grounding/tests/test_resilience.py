@@ -1,5 +1,5 @@
-"""#35: per-call retry in ollama_client and checkpoint resume in run.py.
-No real Ollama call -- requests.post is monkeypatched."""
+"""Per-call retry in ollama_client and checkpoint resume in run.py.
+No real Ollama call: requests.post is monkeypatched."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def test_generate_retries_connection_errors_then_succeeds(monkeypatch):
     monkeypatch.setattr(ollama_client.requests, "post", flaky)
     monkeypatch.setattr(ollama_client.time, "sleep", lambda s: None)
     result = ollama_client.generate("m", "p")
-    assert result["text"] == "ok"
+    assert result.text == "ok"
     assert len(calls) == 3
 
 

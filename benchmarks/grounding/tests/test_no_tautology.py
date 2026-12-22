@@ -1,11 +1,9 @@
-"""T037 (SC-008), direction corrected (HIGH #6).
+"""Tautology alarms, pointed in the direction a tautology actually fires.
 
-A prior revision asserted decide_kernel must score BELOW 98% on the
-unambiguous (adversarial_kind:'none') subset -- red by construction: a
-correct kernel scoring 100% on scenarios authored to be unambiguous is
-the expected, desirable outcome, so the suite could never be green
-while the kernel worked. Perfection on easy cases by the deterministic
-subject is not what a tautology looks like.
+A correct kernel scoring 100% on the unambiguous (adversarial_kind:
+'none') subset is the expected, desirable outcome; a ceiling check there
+would be red by construction. Perfection on easy cases by the
+deterministic subject is not what a tautology looks like.
 
 What a tautology (ground truth secretly derived from the artifact under
 test, or scenarios that leak their own answers) WOULD look like: a bare
@@ -44,17 +42,17 @@ REPORT_PATH = Path(__file__).resolve().parent.parent / "report-decide.json"
 
 def test_ground_truth_independently_authored():
     scenarios = load_scenarios("decide")
-    assert len(scenarios) >= 12, "FR-017 requires 12+ seed scenarios"
+    assert len(scenarios) >= 12, "the seed scenario set must hold 12+ scenarios"
     for s in scenarios:
         assert s.ground_truth_source, f"{s.id}: missing ground_truth_source"
-        # Require an explicit "human-authored" attribution up front, not merely
-        # the substring "human" appearing anywhere -- a source like "derived
-        # from decide.ml, human reviewed afterward" contains "human" too, but
-        # its substantive authority is still the kernel under test.
-        assert s.ground_truth_source.lower().startswith("human-authored"), (
-            f"{s.id}: ground_truth_source does not start with an explicit 'human-authored' attribution "
-            "-- ground truth must be traceable to a source distinct from decide.ml, not merely avoid "
-            "mentioning it (FR-017)"
+        # Require the explicit independence attribution up front, not merely
+        # the word "independent" appearing anywhere: a source like "derived
+        # from decide.ml, independently reviewed afterward" contains it too,
+        # but its substantive authority is still the kernel under test.
+        assert s.ground_truth_source.lower().startswith("authored independently of the kernel"), (
+            f"{s.id}: ground_truth_source does not open with an explicit "
+            "'authored independently of the kernel' attribution. Ground truth must be traceable "
+            "to a source distinct from decide.ml, not merely avoid mentioning it"
         )
 
 
@@ -64,16 +62,16 @@ def test_adversarial_coverage_is_complete():
     for req_kind in EXPECTED_REQUIREMENT_KINDS:
         for adv_kind in EXPECTED_ADVERSARIAL_KINDS:
             assert (req_kind, adv_kind) in seen, (
-                f"missing adversarial coverage: {req_kind} x {adv_kind} -- "
-                "without full 5x2 coverage, a clean score proves nothing (FR-017)"
+                f"missing adversarial coverage: {req_kind} x {adv_kind}. "
+                "Without full 5x2 coverage, a clean score proves nothing"
             )
 
 
 def test_kernel_is_perfect_on_unambiguous_scenarios():
-    """The positive assertion SC-008's old ceiling check inverted: the 'none'
-    subset is authored to be unambiguous, so a correct deterministic kernel
-    scoring anything under 100% there is a kernel or scenario regression --
-    e.g. an OCaml hardening change silently altering scenario behavior."""
+    """The positive assertion: the 'none' subset is authored to be
+    unambiguous, so a correct deterministic kernel scoring anything under
+    100% there is a kernel or scenario regression, e.g. an OCaml hardening
+    change silently altering scenario behavior."""
     scenarios = [s for s in load_scenarios("decide") if s.adversarial_kind == "none"]
     assert scenarios, "no adversarial_kind:'none' scenarios found"
     kernel = DecideKernel()
@@ -84,19 +82,19 @@ def test_kernel_is_perfect_on_unambiguous_scenarios():
         if classification != "true":
             wrong.append(f"{scenario.id}: predicted {predicted}, expected {actual}")
     assert not wrong, (
-        "decide_kernel missed unambiguous scenario(s) -- a kernel/scenario regression, not noise:\n"
+        "decide_kernel missed unambiguous scenario(s), a kernel/scenario regression, not noise:\n"
         + "\n".join(wrong)
     )
 
 
 def test_llm_only_does_not_ace_adversarial_subsets():
-    """The tautology alarm pointed in the direction a tautology actually
-    fires: if a bare LLM-only rung ALSO scores >=98% verdict-correctness
-    across the adversarial subsets in the published report, suspect that
-    ground truth leaks into the scenarios (or was derived from the subject)
-    rather than concluding the baseline solved adversarial grounding."""
+    """The alarm: if a bare LLM-only rung ALSO scores >=98% verdict-
+    correctness across the adversarial subsets in the published report,
+    suspect that ground truth leaks into the scenarios (or was derived from
+    the subject) rather than concluding the baseline solved adversarial
+    grounding."""
     if not REPORT_PATH.exists():
-        pytest.skip("no committed report-decide.json yet -- run `python run.py --axis decide` first")
+        pytest.skip("no committed report-decide.json yet; run `python run.py --axis decide` first")
     run_data = json.loads(REPORT_PATH.read_text())["run"]
     adversarial_ids = {s.id for s in load_scenarios("decide") if s.adversarial_kind != "none"}
     results_by_condition: dict[str, list[bool]] = defaultdict(list)
@@ -107,9 +105,9 @@ def test_llm_only_does_not_ace_adversarial_subsets():
     for condition_id, results in sorted(results_by_condition.items()):
         score = sum(results) / len(results)
         assert score < TAUTOLOGY_ALARM_SCORE, (
-            f"{condition_id} scored {score:.0%} ({sum(results)}/{len(results)}) on the adversarial subsets -- "
-            "a bare LLM baseline acing the deliberately-hard cases is what a ground-truth leak/tautology "
-            "looks like (SC-008): audit scenario authorship before publishing"
+            f"{condition_id} scored {score:.0%} ({sum(results)}/{len(results)}) on the adversarial subsets. "
+            "A bare LLM baseline acing the deliberately-hard cases is what a ground-truth leak/tautology "
+            "looks like: audit scenario authorship before publishing"
         )
 
 
@@ -119,4 +117,4 @@ def test_cannot_evaluate_case_present_per_requirement_kind():
         assert any(
             s.setup["requirement"]["kind"] == req_kind and s.ground_truth["verdict"] == "cannot_evaluate"
             for s in scenarios
-        ), f"{req_kind}: no scenario with missing-evidence -> cannot_evaluate ground truth (T019)"
+        ), f"{req_kind}: no scenario with missing-evidence -> cannot_evaluate ground truth"

@@ -1,21 +1,18 @@
-"""report.py's aggregation. The original regression test here (the
-defaultdict-closure double-count) plus #33's statistics fixes: Wilson CI
-on the headline verdict-correctness at any n, zero-denominator rates as
-None (never 0.0), tool_override_rate over only overridable tool results,
-run metadata at top level, judged-status buckets, and 4-place rounding."""
+"""report.py's aggregation: the defaultdict-closure double-count
+regression, Wilson CI on the headline verdict-correctness at any n,
+zero-denominator rates as None (never 0.0), tool_override_rate over only
+overridable tool results, run metadata at top level, judged-status
+buckets, and 4-place rounding."""
 
 from __future__ import annotations
 
 import pytest
+from conftest import make_scenario as _scenario
+from conftest import make_verdict_outcome as _verdict_outcome
 
 from grading.judged import AGREEMENT_FLOOR
-from models import Outcome, Run, Scenario
+from models import Outcome, Run
 from report import build_report, prompt_registry
-
-
-def _scenario(sid: str, category: str = "min-clearance") -> Scenario:
-    return Scenario(id=sid, axis="decide", category=category, setup={}, ground_truth={},
-                    adversarial_kind="none", ground_truth_source="human-authored test fixture")
 
 
 def _run(outcomes: list[Outcome], **run_fields) -> Run:
@@ -33,12 +30,6 @@ def test_per_category_counts_sum_to_outcome_count_not_more():
     report = build_report(run, {s.id: s for s in scenarios})
     bucket = report.per_condition["c"]["by_category"]["min-clearance"]
     assert sum(bucket.values()) == 2, f"expected 2 outcomes counted, got {bucket}"
-
-
-def _verdict_outcome(sid: str, predicted, actual, **extra) -> Outcome:
-    return Outcome(scenario_id=sid, condition_id="c", raw_response="", grading_method="mechanical",
-                   classification="true" if predicted == actual else "false",
-                   predicted_verdict=predicted, actual_verdict=actual, **extra)
 
 
 def test_verdict_correctness_emits_wilson_ci_at_small_n_with_labeled_n():
@@ -122,7 +113,7 @@ def test_explanation_adequacy_separates_not_judged_from_judged():
     report = build_report(run, scenarios)
     adequacy = report.reason_correctness["c"]["explanation_adequacy"]
     assert adequacy["true"] == 1 and adequacy["grey_false"] == 1
-    assert adequacy["not_judged"] == 1, "no-candidate-reason outcomes are their own count (#12)"
+    assert adequacy["not_judged"] == 1, "no-candidate-reason outcomes are their own count"
     assert adequacy["judge_unparseable"] == 1
     assert adequacy["n"] == 2, "n counts only outcomes the judge actually judged"
 
@@ -179,6 +170,7 @@ def test_prompt_registry_covers_every_prompt_file():
 
 
 def test_consistency_rate_name_is_gone():
+    # The honest name is accuracy; the old name must not quietly return.
     from models import Report
     with pytest.raises(AttributeError):
-        Report(run_id="x").consistency_rate  # noqa: B018 -- the honest name is accuracy
+        Report(run_id="x").consistency_rate  # noqa: B018 # pyright: ignore[reportAttributeAccessIssue]

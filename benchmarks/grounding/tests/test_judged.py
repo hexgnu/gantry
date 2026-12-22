@@ -1,8 +1,8 @@
-"""#10/#11/#12: the judge path. Every test here runs with a mocked
-`generate` -- no Ollama call; what's under test is vote parsing (an
-explicit unparseable outcome, never a silent negative vote), k
-validation, aggregation (not_judged vs judged vs judge_unparseable),
-and the calibration loader's hard-error-on-missing behavior."""
+"""The judge path. Every test here runs with a mocked `generate`, no
+Ollama call; what's under test is vote parsing (an explicit unparseable
+outcome, never a silent negative vote), k validation, aggregation
+(not_judged vs judged vs judge_unparseable), and the calibration
+loader's hard-error-on-missing behavior."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from grading.judged import (
     load_judge_calibration_set,
 )
 from models import Scenario
+from ollama_client import GenerateResult
 
 
 def _scenario() -> Scenario:
@@ -31,7 +32,7 @@ def _scenario() -> Scenario:
         },
         ground_truth={"verdict": "non_compliant"},
         adversarial_kind="none",
-        ground_truth_source="human-authored test fixture",
+        ground_truth_source="test fixture, authored independently of the kernel",
     )
 
 
@@ -39,9 +40,9 @@ def _fake_generate(texts: list[str]):
     """Returns a generate() stand-in that serves `texts` in order."""
     remaining = list(texts)
 
-    def fake(model, prompt, temperature=0.0, seed=0):  # noqa: ANN001
-        return {"text": remaining.pop(0), "prompt_tokens": 10, "completion_tokens": 5,
-                "latency_ms": 1, "cost_usd": 0.0}
+    def fake(model: str, prompt: str, temperature: float = 0.0, seed: int = 0) -> GenerateResult:
+        return GenerateResult(text=remaining.pop(0), prompt_tokens=10, completion_tokens=5,
+                              latency_ms=1, cost_usd=0.0)
 
     return fake
 
@@ -59,7 +60,7 @@ PARSE_CASES = [
     # bare final token fallback
     ("true", "adequate"),
     ("False.", "inadequate"),
-    # a line CONTAINING the token is not the token -- and parse failure is
+    # a line CONTAINING the token is not the token, and parse failure is
     # an explicit unparseable, never a silent inadequate vote
     ("not true", "unparseable"),
     ("the candidate reason is adequate", "unparseable"),
@@ -133,7 +134,7 @@ def test_majority_with_one_unparseable_is_grey_not_full_confidence(monkeypatch):
 
 
 def test_judge_prompt_never_contains_ground_truth_reason():
-    """#11's leakage half: the judge grades against scenario FACTS, never the
+    """Leakage guard: the judge grades against scenario FACTS, never the
     reference reason text."""
     scenario = _scenario()
     scenario.ground_truth["reason"] = "SENTINEL-REFERENCE-REASON"
@@ -168,7 +169,7 @@ def test_empty_calibration_set_agreement_raises():
 def test_calibration_set_is_balanced_and_large_enough():
     cases = load_judge_calibration_set()
     judgeable = [c for c in cases if c["candidate_reason"]]
-    assert len(judgeable) >= 20, "FR-019 calibration needs 20+ judgeable hand-labeled cases"
+    assert len(judgeable) >= 20, "calibration needs 20+ judgeable labeled cases"
     adequate = sum(1 for c in judgeable if c["human_label_adequate"])
     inadequate = len(judgeable) - adequate
     assert min(adequate, inadequate) >= len(judgeable) * 0.35, (

@@ -1,5 +1,5 @@
-// Unit tests for the shim's pure wire logic (wire.ts), extracted per
-// #54 so request-id routing and toolResult shaping are testable
+// Unit tests for the shim's pure wire logic (wire.ts), extracted
+// so request-id routing and toolResult shaping are testable
 // without spawning the shim or bin/mcp. Dead-child/timeout/EPIPE
 // handling stays e2e-only: that behavior IS process lifecycle, and the
 // e2e suite already covers each case against real (fake-scripted)

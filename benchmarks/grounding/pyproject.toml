@@ -8,6 +8,11 @@ dependencies = [
     "requests>=2.31",
 ]
 
+# The harness runs in place (run.py, pytest); it is never built or
+# installed as a package, so `uv sync` installs dependencies only.
+[tool.uv]
+package = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

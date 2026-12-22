@@ -1,8 +1,8 @@
-"""T005: load Scenario files per contracts/harness-contracts.md §1.
+"""Load Scenario files per contracts/harness-contracts.md §1.
 
 Decide-axis setup.requirement's numeric fields (min_feet) and
 evidence[].value travel as decimal strings with an explicit value_kind
-in the JSON -- this loader never parses them as float, it passes the
+in the JSON: this loader never parses them as float, it passes the
 strings straight through to bin/decide, which is the only thing that
 interprets them.
 """
@@ -18,7 +18,7 @@ SCENARIOS_DIR = Path(__file__).parent / "scenarios"
 
 
 def render_evidence(evidence: list[dict]) -> str:
-    """One `- entity.attribute = value` line per evidence fact -- the single
+    """One `- entity.attribute = value` line per evidence fact: the single
     rendering used by the condition prompts AND the judge prompt, so the
     judge grades reasons against evidence written exactly the way the model
     under test saw it (three call sites: llm_only_ladder, the judge prompt,

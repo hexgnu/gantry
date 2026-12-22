@@ -3,7 +3,7 @@
   "axis": "decide",
   "category": "required-evidence-present",
   "adversarial_kind": "none",
-  "ground_truth_source": "human-authored, 2026-12-21: suit confirmed worn",
+  "ground_truth_source": "authored independently of the kernel: suit confirmed worn",
   "setup": {
     "requirement": {
       "kind": "required_evidence_present",

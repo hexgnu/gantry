@@ -1,7 +1,7 @@
 # Grounding Benchmark (specs/002)
 
 Compares Gantry's symbolic grounding against LLM-only baselines, across
-three axes. **Only the Decide axis is implemented** in this pass — see
+three axes. **Only the Decide axis is implemented** in this pass. See
 "What's incomplete" below.
 
 ## Decide-axis results (run `decide-1797904842`, 2026-12-21)
@@ -29,14 +29,14 @@ judge pass were 5,064 / 3,749 / 4,616 / 4,888 / 0 / 3,240. The kernel's
 generation cost remains 0 tokens / 1 ms.
 
 The headline verdict-correctness rates carry a Wilson 95% CI in the
-report (`verdict_correctness`), emitted at any n — over 16 scenarios it
+report (`verdict_correctness`), emitted at any n. Over 16 scenarios it
 is wide (e.g. 16/16 → [0.806, 1.0]) and that width is the point: n=16
 is labeled as what it is.
 
 `llm_with_decide_tool` also carries `tool_override_rate`: 0.00 (the
 model never contradicted the tool's verdict in its prose). The
 denominator is only the overridable tool results (non_compliant /
-cannot_evaluate — the override rule never flags a compliant result);
+cannot_evaluate; the override rule never flags a compliant result);
 with no overridable results it is `null`, not a flattering 0.0.
 
 **These numbers replace an earlier run** (freeform 9/16, structured
@@ -44,8 +44,8 @@ with no overridable results it is `null`, not a flattering 0.0.
 with the LLM-only gap showing up largely as over-abstention). That run
 was not a fair comparison and its LLM-only figures should not be
 quoted: the LLM-only prompts rendered only the requirement's clause
-text — never the entity, threshold, or measured attribute the kernel
-receives — so the wrong_entity and unit_variant scenarios were
+text, never the entity, threshold, or measured attribute the kernel
+receives, so the wrong_entity and unit_variant scenarios were
 unanswerable for the baselines by construction, and the freeform
 verdict parser both misread "noncompliant" as compliant and let hedge
 phrases override explicit verdict tokens. With the prompts carrying the
@@ -58,8 +58,8 @@ measuring the same thing; the old run's grading was the bug.
 
 What still separates the kernel conditions from the best baseline is
 the failure *direction*: freeform's single miss (and a third to all of
-structured/reasoning/self_check's misses) is **false confidence** —
-asserting a verdict on evidence that supports none — which is the
+structured/reasoning/self_check's misses) is **false confidence**,
+asserting a verdict on evidence that supports none, which is the
 unsafe direction for a compliance gate. The kernel conditions' zero
 across all four safety rates, at 1 ms and 0 tokens for the bare kernel,
 is the actual finding.
@@ -69,13 +69,13 @@ parsing, dropped-fact blocking); the kernel's 16/16 was re-verified
 against the rebuilt binary and every verdict matches the published
 report.
 
-### Explanation adequacy (judged, agreement 0.8095 — see the grading section)
+### Explanation adequacy (judged, agreement 0.8095; see the grading section)
 
 The judge pass was run 2026-12-21 over the published run's existing
 responses (no model-under-test generation was re-run; mechanical fields
 were re-derived from the stored raw responses with zero drift).
-`explanation_adequacy` counts (all judged outcomes landed grey —
-non-unanimous 2–1 votes — per the judge's noisy-seed behavior noted
+`explanation_adequacy` counts (all judged outcomes landed grey,
+non-unanimous 2–1 votes, per the judge's noisy-seed behavior noted
 below):
 
 | condition | grey_true | grey_false | judged n | not_judged |
@@ -91,15 +91,15 @@ below):
 called (the structured rungs emitted a null/absent JSON `reason` on
 most scenarios; the kernel's compliant verdicts have a legitimately
 null reason). With judge–human agreement at 0.81 against a 0.80 floor,
-read these as coarse signal — the tool condition's explanations grade
-uniformly adequate-leaning, freeform leans adequate, the kernel's terse
-template reasons split — not as precise percentages.
+read these as coarse signal, not as precise percentages: the tool
+condition's explanations grade uniformly adequate-leaning, freeform
+leans adequate, the kernel's terse template reasons split.
 
 ## Grading: mechanical vs. judged
 
 Every outcome is classified `true`/`false`/`grey_true`/`grey_false`.
 Whichever one applies is recorded alongside *how* it was decided
-(`grading_method: "mechanical" | "judged"`) — this is the thing an
+(`grading_method: "mechanical" | "judged"`). This is the thing an
 outside reviewer can check without asking the team anything (FR-010).
 
 - **Mechanical** (`grading/mechanical.py`): deterministic diffs against
@@ -107,7 +107,7 @@ outside reviewer can check without asking the team anything (FR-010).
   (FR-009). This covers verdict correctness, clause-citation
   correctness, and quantity-fidelity. Quantity-fidelity is role-aware:
   the number after "measured"/"captured" must equal a value actually on
-  file for the requirement's attribute (*any* of them — a
+  file for the requirement's attribute (*any* of them: a
   duplicate-evidence scenario legitimately has two conflicting
   readings, and citing either is grounded), and the number after
   "required"/"threshold" must equal the requirement's numeric
@@ -116,7 +116,7 @@ outside reviewer can check without asking the team anything (FR-010).
   compared against an empty string.
 - **Unparseable is its own category** (`unparseable_rate` in the
   report): a response with no extractable verdict is counted as
-  verdict-incorrect but never as false confidence — "the parser
+  verdict-incorrect but never as false confidence: "the parser
   couldn't read it" and "the model confidently asserted a wrong
   verdict" are different findings demanding different fixes. Verdict
   extraction itself is token-normalizing (noncompliant /
@@ -131,19 +131,19 @@ outside reviewer can check without asking the team anything (FR-010).
   emit prose with no parseable citation field, so they are not graded
   on it (recorded as not-cited, not "false"). An earlier version copied
   the requirement's clause into the tool condition's answer, which made
-  the metric vacuously true there — a metric that can never be false
+  the metric vacuously true there. A metric that can never be false
   measures nothing, so for prose conditions it is dropped rather than
   faked.
 - **Judged** (`grading/judged.py`): scoped *only* to
   explanation-adequacy, implemented as direct Ollama calls (an earlier
-  DeepEval wrapper was dead ceremony nothing ever used — deleted; the
+  DeepEval wrapper was dead ceremony nothing ever used, deleted; the
   FR-005 annotation lives in specs/002). Judge model `llama3.2:3b`
-  (Meta Llama family — `deepseek-r1:7b` was rejected because it is
+  (Meta Llama family; `deepseek-r1:7b` was rejected because it is
   itself a Qwen2.5 distillation, the same family as the model under
   test, violating FR-019), blinded, k=3 majority vote at temperature
   0.3 with seeds 0–2 (all recorded in the Run and in
   `run_metadata.judge`). The judge grades the candidate reason against
-  the **scenario facts** (clause, evidence, correct verdict) — never
+  the **scenario facts** (clause, evidence, correct verdict), never
   against the ground-truth reason text, which would reward textual
   similarity to a reference wording and leak the answer. Freeform/tool
   conditions submit their response's final paragraph as the candidate
@@ -159,7 +159,7 @@ outside reviewer can check without asking the team anything (FR-010).
   misses showed the judge grading site compliance instead of the
   explanation; a rubric that decouples the two scores 0.8095;
   per-rule-checklist and few-shot variants both scored **worse** (0.62
-  each — llama3.2:3b over-fails on rule checklists) and were reverted.
+  each; llama3.2:3b over-fails on rule checklists) and were reverted.
   Known residual weaknesses from the calibration misses: it sometimes
   accepts a bare verdict restatement ("Compliant.") or a
   verdict-contradicting fabrication, and sometimes rejects terse
@@ -171,37 +171,37 @@ outside reviewer can check without asking the team anything (FR-010).
 - **`not_judged` is not a judged outcome**: an outcome with no
   candidate reason (e.g. the kernel's compliant verdicts, whose reason
   is legitimately null) gets no judge call and is counted under
-  `not_judged` in the `explanation_adequacy` bucket — never as a judge
+  `not_judged` in the `explanation_adequacy` bucket, never as a judge
   verdict. A judge call that produces no usable majority (all samples
   unparseable, or a tie) is `judge_unparseable`, its own count, never a
   silent negative vote. A missing or empty calibration set is a hard
-  error — it never defaults to agreement 1.0.
+  error: it never defaults to agreement 1.0.
 
 ## The Decide-axis condition roster
 
 `llm_only_{freeform,structured,reasoning,self_check}` (the FR-018
-ladder — all five prompts live under `prompts/`, FR-022, including
+ladder; all five prompts live under `prompts/`, FR-022, including
 `llm_with_decide_tool`'s; all four ladder prompts describe
-`cannot_evaluate` as a valid answer and render the FULL requirement —
-kind, clause, entity, measured attribute / evidence kind, threshold —
+`cannot_evaluate` as a valid answer and render the FULL requirement:
+kind, clause, entity, measured attribute / evidence kind, threshold,
 the same fields `bin/decide` receives, no more, no less),
-`decide_kernel` (calls the real `bin/decide` binary as a subprocess —
+`decide_kernel` (calls the real `bin/decide` binary as a subprocess,
 never a Python reimplementation of `Decide.evaluate`), and
-`llm_with_decide_tool` (FR-021 — has `decide_kernel` as a tool, must
+`llm_with_decide_tool` (FR-021: has `decide_kernel` as a tool, must
 explain the result in its own words; this is the only Decide-axis
 condition that carries a tool-trust/override figure, computed
 mechanically per `data-model.md`'s rule, not judged).
 
 Run provenance (model under test, judge model, temperatures, seed) is
 defined once, in `ollama_client.py`, and imported by `run.py` and every
-condition module — never repeated as literals. The report's top-level
+condition module, never repeated as literals. The report's top-level
 `run_metadata` carries it all, plus a `prompt_versions` registry
 mapping every prompt-text hash to its file under `prompts/`, so each
 outcome's `prompt_version` is traceable to exact prompt text. (It is a
-top-level key — an earlier revision smuggled it into `per_condition`
+top-level key; an earlier revision smuggled it into `per_condition`
 as a fake `_run_metadata` condition.) Rates in the report are rounded
 to 4 places; `consistency_rate` was renamed `accuracy` (it pools
-success across repeated samples — it never measured consistency) and,
+success across repeated samples; it never measured consistency) and,
 like the cross-sample `confidence_interval`, only appears at
 `samples_per_scenario >= 3`.
 
@@ -212,31 +212,34 @@ authored by hand, reading the clause and evidence directly, **never**
 by running `decide.ml` (`ground_truth_source` on every scenario says
 so). The seed set deliberately includes the five adversarial shapes
 FR-017 requires (`unit_variant`, `boundary_equality`, `polarity`,
-`duplicate_evidence`, `wrong_entity`) for both requirement kinds — two
+`duplicate_evidence`, `wrong_entity`) for both requirement kinds, two
 of which (`duplicate_evidence`, `wrong_entity`) are direct regression
 tests for real bugs found and fixed in `decide.ml`.
 
 Given independent authorship, a deterministic kernel scoring 100% on
 the unambiguous (`adversarial_kind: "none"`) subset is correct
-behavior, and `tests/test_no_tautology.py` asserts it as a positive —
+behavior, and `tests/test_no_tautology.py` asserts it as a positive:
 a drop below 100% there means a kernel or scenario regression. The
 tautology alarm points the other way: if a bare **LLM-only** rung also
 scores ≥98% across the **adversarial** subsets (the cases that exist
 because unaided models get them wrong), the test fails and tells you to
 audit scenario authorship for ground-truth leakage before publishing.
 An earlier revision asserted the kernel must score *below* 98% on the
-easy subset — red by construction for a correct kernel, which is a
+easy subset, red by construction for a correct kernel, which is a
 check in the wrong direction, not a safeguard.
 
 ## Running it
 
 ```bash
 cd benchmarks/grounding
-uv venv .venv && uv pip install --python .venv/bin/python -e .
-dune build  # from the repo root, first
+uv sync             # deps only (pyproject sets package = false); `mise run setup` at the repo root also does this
+mise run build      # from the repo root, first
 .venv/bin/python run.py --axis decide
 .venv/bin/python -m pytest tests/
 ```
+
+Only `--axis decide` is implemented: `--axis infer` and `--axis solve`
+exit nonzero with an error naming this caveat until those axes exist.
 
 Requires a local Ollama server (`ollama serve`) with `qwen2.5:7b`
 (model under test) and `llama3.2:3b` (judge) pulled. Local models are
@@ -257,28 +260,28 @@ for the whole run if it lands under the 0.80 floor.
 ## What's incomplete (left honestly unfinished, not silently skipped)
 
 - **Judge headroom**: judged grading is re-enabled at a measured
-  agreement of 0.8095 — barely over the 0.80 floor, with the residual
+  agreement of 0.8095, barely over the 0.80 floor, with the residual
   weaknesses listed in the grading section. A stronger local judge
   model from a non-Qwen family would likely raise it; `llama3.2:3b` is
   what's pulled, and every stronger rubric variant tried measured worse
   (0.62–0.76, figures above).
 - **Infer axis** (`llm_only`/`llm_only_full_history`/`rag`/`naive_kv`/
-  `fact_log`): not implemented. `python run.py --axis infer` reports
-  every condition `blocked` (FR-012) rather than faking a result.
+  `fact_log`): not implemented. `python run.py --axis infer` exits
+  with an error naming this caveat (FR-012) rather than faking a result.
   `fact_log` is additionally blocked on `001-fact-grounding-log`'s
   `gantry-mcp` binary, which didn't exist yet as of this pass.
 - **Solve axis**: not implemented beyond the blocked-report path, same
-  reasoning — genuinely blocked on `lib/reasoning_backend` being wired
+  reasoning: genuinely blocked on `lib/reasoning_backend` being wired
   into `Core.invoke_backend`.
 - **FR-024's full statistical rigor** (`samples_per_scenario >= 3` as
   the *default*, not an opt-in): the harness supports k≥3 and computes
   a Wilson interval + consistency rate when it's used (`report.py`),
-  but the published run uses k=1 — 16 scenarios × 6 conditions × k≥3
+  but the published run uses k=1: 16 scenarios × 6 conditions × k≥3
   on local 7B models is a 20-30+ minute run. The mechanism is real and
   tested; the *default* invocation doesn't yet exercise it at full k.
 - **Cross-axis `test_determinism.py`**: scoped to `decide_kernel` only
   (a subprocess call, genuinely cheap to re-run), not the full LLM
-  ladder — FR-009 only requires determinism of the mechanically-graded
+  ladder; FR-009 only requires determinism of the mechanically-graded
   majority, and re-running the LLM conditions twice per test pass would
   turn a sub-second suite into a multi-minute one for a guarantee FR-009
   never asked them to meet.

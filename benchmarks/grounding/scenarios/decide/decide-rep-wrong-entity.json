@@ -3,7 +3,7 @@
   "axis": "decide",
   "category": "required-evidence-present",
   "adversarial_kind": "wrong_entity",
-  "ground_truth_source": "human-authored, 2026-12-21: evidence is for job_18, requirement is about job_17 -- must not be satisfied by an unrelated job's evidence.",
+  "ground_truth_source": "authored independently of the kernel: evidence is for job_18, requirement is about job_17; must not be satisfied by an unrelated job's evidence.",
   "setup": {
     "requirement": {
       "kind": "required_evidence_present",

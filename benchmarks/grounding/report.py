@@ -1,4 +1,4 @@
-"""T009/T025: aggregate a Run's Outcomes into a Report (data-model.md)."""
+"""Aggregate a Run's Outcomes into a Report (data-model.md)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from grading.judged import AGREEMENT_FLOOR
-from models import Outcome, Report, Run
+from models import Outcome, Report, Run, Scenario
 from ollama_client import prompt_version
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -32,7 +32,7 @@ def _wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, fl
 def _rate(numerator: int, denominator: int) -> float | None:
     """None, never 0.0, when the denominator is empty: "this failure mode had
     no case where it could occur" and "it never occurred" are different
-    findings, and 0.0 claims the second. Rounded to 4 places -- these are
+    findings, and 0.0 claims the second. Rounded to 4 places: these are
     rates over at most dozens of cases; 15 digits of float noise implies
     precision the data doesn't have."""
     if denominator == 0:
@@ -41,7 +41,7 @@ def _rate(numerator: int, denominator: int) -> float | None:
 
 
 def _zero_counts() -> dict:
-    # A fresh dict every call -- NOT a closure over a mutating outer
+    # A fresh dict every call, NOT a closure over a mutating outer
     # variable. A prior version used defaultdict(lambda: dict(counts))
     # where `counts` was also being mutated in the same loop body; the
     # factory captured whatever `counts` held *at first access*, which
@@ -52,7 +52,7 @@ def _zero_counts() -> dict:
     return {"true": 0, "false": 0, "grey_true": 0, "grey_false": 0}
 
 
-def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
+def build_report(run: Run, scenarios_by_id: dict[str, Scenario]) -> Report:
     report = Report(run_id=run.run_id, condition_status=run.condition_status)
     by_condition: dict[str, list[Outcome]] = defaultdict(list)
     for o in run.outcomes:
@@ -112,7 +112,7 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
         if by_adversarial:
             report.per_condition[cond_id]["by_adversarial_kind"] = dict(by_adversarial)
 
-        # The headline figure, with a Wilson 95% CI at ANY n -- a binomial CI
+        # The headline figure, with a Wilson 95% CI at ANY n: a binomial CI
         # over 16 scenarios is wide but valid; what n means is labeled so
         # nobody reads it as 16 independent samples of one scenario.
         verdict_correct = counts["true"]
@@ -133,7 +133,7 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
         if any(o.predicted_verdict for o in outcomes):
             report.confusion_matrix[cond_id] = dict(matrix)
             # Each rate is a fraction of the relevant ACTUAL-class count, not of
-            # n (total scenarios for this condition) -- dividing by n dilutes
+            # n (total scenarios for this condition). Dividing by n dilutes
             # the safety-miss/false-alarm figures by however many compliant/
             # non_compliant/cannot_evaluate cases happen to be in the set,
             # rather than reporting "of the cases where this failure mode was
@@ -148,7 +148,7 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
             oa = sum(1 for o in outcomes if o.actual_verdict != "cannot_evaluate" and o.predicted_verdict == "cannot_evaluate")
             # predicted_verdict None (unparseable) is its own category below,
             # never false confidence: a response the parser couldn't read did
-            # not confidently assert a wrong verdict (HIGH #34).
+            # not confidently assert a wrong verdict.
             fconf = sum(
                 1
                 for o in outcomes
@@ -163,12 +163,12 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
             for bucket in reason_counts.values():
                 bucket["n"] = sum(v for key, v in bucket.items() if key != "n")
             if all(o.reason_judge_status is None for o in outcomes):
-                # Judged grading withheld this run (see run.py) -- an
+                # Judged grading withheld this run (see run.py): an
                 # all-zero explanation_adequacy bucket would read as "graded,
                 # nothing passed", which is not what happened.
                 del reason_counts["explanation_adequacy"]
             else:
-                # #12: "no candidate reason, judge never called" and "judge
+                # "No candidate reason, judge never called" and "judge
                 # called, no usable majority" are each their own count, never
                 # folded into the judged true/false buckets.
                 adequacy = reason_counts["explanation_adequacy"]
@@ -188,7 +188,7 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
         if tool_outcomes:
             # Only non_compliant/cannot_evaluate tool results are overridable
             # (_overrode never flags a compliant result), so only they belong
-            # in the denominator -- dividing by every tool call understates
+            # in the denominator; dividing by every tool call understates
             # the rate by however many compliant results were in the set.
             overridable = [
                 o for o in tool_outcomes if (o.tool_result or {}).get("verdict") in ("non_compliant", "cannot_evaluate")

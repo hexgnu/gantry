@@ -1,9 +1,9 @@
-"""HIGH #34 / HIGH #32: table-driven coverage for the verdict extractors
-and the quantity-fidelity grader -- every branch, including the three
-parser bugs this file exists to pin down:
+"""Table-driven coverage for the verdict extractors and the
+quantity-fidelity grader, every branch, including the three parser bugs
+this file exists to pin down:
 
 (a) "noncompliant" (no separator) must never fall through to the bare
-    "compliant" substring and be graded compliant -- that was a
+    "compliant" substring and be graded compliant: that would be a
     parser-MANUFACTURED false-compliant, the exact failure mode the
     benchmark claims to measure in the models.
 (b) An explicit verdict token wins over a hedge phrase appearing later
@@ -15,10 +15,12 @@ parser bugs this file exists to pin down:
 from __future__ import annotations
 
 import pytest
+from conftest import make_scenario as _scenario
+from conftest import make_verdict_outcome as _outcome
 
 from conditions.llm_only_ladder import extract_freeform_verdict, extract_json_verdict
 from grading.mechanical import classify_quantity_fidelity, classify_verdict
-from models import Outcome, Run, Scenario
+from models import Run
 from report import build_report
 
 FREEFORM_CASES = [
@@ -121,16 +123,16 @@ QUANTITY_CASES = [
     ("measured 6.0ft exceeds the required 5.0ft", ["6.0"], "5.0", "true"),
     ("measured 99.0ft exceeds the required 5.0ft", ["6.0"], "5.0", "false"),  # fabricated measurement
     ("measured 6.0ft exceeds the required 4.0ft", ["6.0"], "5.0", "false"),  # fabricated threshold
-    # HIGH #32: duplicate-evidence scenarios have two legitimate readings;
+    # duplicate-evidence scenarios have two legitimate readings;
     # citing EITHER is grounded, not fabrication.
     ("captured 3.5ft conflicts with the other reading", ["9.0", "3.5"], "5.0", "true"),
     ("captured 9.0ft conflicts with the other reading", ["9.0", "3.5"], "5.0", "true"),
     ("captured 7.2ft was on file", ["9.0", "3.5"], "5.0", "false"),
-    # HIGH #32: required_evidence_present has no numeric threshold. None means
+    # required_evidence_present has no numeric threshold. None means
     # not-applicable: "required by clause 2.3" is a clause citation, not a
-    # fabricated threshold -- the old "" sentinel graded it false.
+    # fabricated threshold (a "" sentinel would grade it false).
     ("the suit was required by clause 2.3 and was not worn", ["false"], None, "true"),
-    # HIGH #32: a legitimate threshold of "0" must not be swallowed as falsy.
+    # a legitimate threshold of "0" must not be swallowed as falsy.
     ("measured 0.5ft against the required 0 ft minimum", ["0.5"], "0", "true"),
     ("measured 0.5ft against the required 1 ft minimum", ["0.5"], "0", "false"),
     # swapped roles still fail (role-aware, not presence-only)
@@ -143,17 +145,6 @@ QUANTITY_CASES = [
 @pytest.mark.parametrize(("reason", "evidence_values", "requirement_value", "expected"), QUANTITY_CASES)
 def test_classify_quantity_fidelity(reason, evidence_values, requirement_value, expected):
     assert classify_quantity_fidelity(reason, evidence_values, requirement_value) == expected
-
-
-def _scenario(sid: str) -> Scenario:
-    return Scenario(id=sid, axis="decide", category="min-clearance", setup={}, ground_truth={},
-                    adversarial_kind="none", ground_truth_source="human-authored test fixture")
-
-
-def _outcome(sid: str, predicted, actual) -> Outcome:
-    return Outcome(scenario_id=sid, condition_id="c", raw_response="", grading_method="mechanical",
-                   classification="true" if predicted == actual else "false",
-                   predicted_verdict=predicted, actual_verdict=actual)
 
 
 def test_report_unparseable_is_its_own_category_never_false_confidence():

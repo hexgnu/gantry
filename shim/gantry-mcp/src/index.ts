@@ -2,7 +2,7 @@
 // Owns real MCP protocol/transport/framing toward the agent on one
 // stdio pair; speaks contracts/mcp-wire.md's much smaller envelope
 // over its own stdio to a spawned bin/mcp child process on the other.
-// Pure pass-through -- no business logic, and exactly one deliberate
+// Pure pass-through: no business logic, and exactly one deliberate
 // payload transformation: caller_identity. Identity is a trust
 // boundary (it selects the caller channel's provenance ceiling,
 // FR-013), so it comes from the transport configuration
@@ -10,7 +10,7 @@
 // GANTRY_BIN_MCP_PATH), never from the model. The shim injects it into
 // every identity-carrying call and overrides any caller_identity a
 // client smuggles into arguments.
-// Input schemas below mirror mcp-tools.md's argument tables --
+// Input schemas below mirror mcp-tools.md's argument tables:
 // descriptions and the provenance_class enum are what the model
 // conditions on when filling arguments (mcp-tools.md's own MUST), but
 // value-level validation (attribute vocabulary, kind matching, span
@@ -26,12 +26,14 @@ import type { Writable, Readable } from "node:stream";
 import { z } from "zod";
 import { routeLine, toolResult, type WireResponse } from "./wire.js";
 
+// --- startup configuration ---
+
 // The default binary path is resolved relative to THIS module, never
 // the cwd: MCP clients launch servers from arbitrary working
 // directories, and a cwd-relative default would silently spawn
 // whatever ../../_build happens to resolve to from there (or a
 // planted binary at that path). An explicit GANTRY_BIN_MCP_PATH is
-// taken exactly as given -- the operator named the binary, we don't
+// taken exactly as given: the operator named the binary, we don't
 // reinterpret it. This file compiles to dist/src/, four levels below
 // the repo root.
 const BIN_MCP_PATH =
@@ -39,7 +41,7 @@ const BIN_MCP_PATH =
   join(import.meta.dirname, "..", "..", "..", "..", "_build", "default", "bin", "mcp", "main.exe");
 
 // The session's caller identity, fixed at startup from the operator's
-// MCP client config. Fail-closed: no identity, no server -- defaulting
+// MCP client config. Fail-closed: no identity, no server; defaulting
 // to some identity would silently answer every call as a channel the
 // operator never chose (the same doctrine as bin/mcp rejecting an
 // empty caller_identity, FR-008).
@@ -47,7 +49,7 @@ const CALLER_IDENTITY = process.env.GANTRY_CALLER_IDENTITY;
 if (!CALLER_IDENTITY) {
   // eslint-disable-next-line no-console
   console.error(
-    "GANTRY_CALLER_IDENTITY is not set -- refusing to start. Set it in the MCP client config's env (alongside GANTRY_BIN_MCP_PATH) to this session's registered caller-channel identity.",
+    "GANTRY_CALLER_IDENTITY is not set; refusing to start. Set it in the MCP client config's env (alongside GANTRY_BIN_MCP_PATH) to this session's registered caller-channel identity.",
   );
   process.exit(1);
 }
@@ -63,7 +65,7 @@ const CALL_TIMEOUT_MS = Number(process.env.GANTRY_CALL_TIMEOUT_MS ?? "30000");
 if (!Number.isFinite(CALL_TIMEOUT_MS) || CALL_TIMEOUT_MS <= 0) {
   // eslint-disable-next-line no-console
   console.error(
-    `GANTRY_CALL_TIMEOUT_MS must be a positive number of milliseconds; got ${JSON.stringify(process.env.GANTRY_CALL_TIMEOUT_MS)} -- refusing to start.`,
+    `GANTRY_CALL_TIMEOUT_MS must be a positive number of milliseconds; got ${JSON.stringify(process.env.GANTRY_CALL_TIMEOUT_MS)}. Refusing to start.`,
   );
   process.exit(1);
 }
@@ -76,6 +78,8 @@ if (!Number.isFinite(CALL_TIMEOUT_MS) || CALL_TIMEOUT_MS <= 0) {
 function withSessionIdentity(args: Record<string, unknown>): Record<string, unknown> {
   return { ...args, caller_identity: CALLER_IDENTITY };
 }
+
+// --- bin/mcp child process and wire plumbing ---
 
 // Response-line routing lives in wire.ts (routeLine) so it is unit-
 // testable; the policy stays here: poison (unparseable, id-less, or
@@ -94,7 +98,7 @@ const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 // Once the child has exited, every pending call (it will never see a
 // matching response line) and every future call (writing to a dead
 // child's stdin either throws EPIPE or silently queues forever) must
-// fail immediately and explicitly, not hang -- "pure pass-through"
+// fail immediately and explicitly, not hang. "Pure pass-through"
 // still means the shim owns detecting that there's no one to pass
 // through to.
 let deathReason: Error | null = null;
@@ -106,7 +110,7 @@ let deathReason: Error | null = null;
 // instruction.
 function markDead(cause: Error): Error {
   if (deathReason === null) {
-    deathReason = new Error(`${cause.message} -- gantry-mcp cannot recover (it never respawns bin/mcp); restart the gantry-mcp server`);
+    deathReason = new Error(`${cause.message}. gantry-mcp cannot recover (it never respawns bin/mcp); restart the gantry-mcp server`);
     for (const call of pending.values()) call.reject(deathReason);
     pending.clear();
   }
@@ -157,7 +161,7 @@ function callFactlog(tool: string, params: Record<string, unknown>): Promise<Wir
     // A timeout still treats the child as dead. Request ids (unlike
     // the old FIFO correlation) WOULD let us skip one late answer and
     // resync, but a child that sat on a request for CALL_TIMEOUT_MS is
-    // wedged, not slow -- and the no-respawn policy above says wedged
+    // wedged, not slow, and the no-respawn policy above says wedged
     // children die loudly rather than limp.
     const timer = setTimeout(() => {
       factlog.kill();
@@ -185,6 +189,8 @@ function callFactlog(tool: string, params: Record<string, unknown>): Promise<Wir
 
 const server = new McpServer({ name: "gantry-mcp", version: "0.1.0" });
 
+// --- tool schemas and registrations ---
+
 // Shared by the four read tools (mcp-tools.md's untrusted_content
 // contract; the delimiting itself happens in wire.ts's toolResult).
 const UNTRUSTED_NOTE =
@@ -197,13 +203,13 @@ const UNTRUSTED_NOTE =
 const scalarValue = z
   .union([z.string(), z.number(), z.boolean()])
   .describe(
-    "For number attributes send a JSON integer or a decimal STRING (e.g. \"3.5\") -- JSON floats are rejected (they cannot carry an exact decimal); the decimal string is stored as an exact typed number.",
+    "For number attributes send a JSON integer or a decimal STRING (e.g. \"3.5\"); JSON floats are rejected (they cannot carry an exact decimal). The decimal string is stored as an exact typed number.",
   );
 
 const provenanceClass = z
   .enum(["measured", "attested", "derived", "llm_extracted"])
   .describe(
-    "A declaration, not a grant: the recorded class is min(this value, your channel's ceiling, the attribute's ceiling) -- it can only be downgraded, never upgraded. If it resolves to llm_extracted, a source span/quote becomes required.",
+    "A declaration, not a grant: the recorded class is min(this value, your channel's ceiling, the attribute's ceiling); it can only be downgraded, never upgraded. If it resolves to llm_extracted, a source span/quote becomes required.",
   );
 
 const asofSchema = z
@@ -247,7 +253,7 @@ server.registerTool(
       entity: z.string().describe("caller-defined entity id"),
       attribute: z.string().describe("MUST be a name declared in the Attribute Schema; see describe_schema"),
       value: scalarValue.describe(
-        "MUST match that attribute's declared value_kind. For number attributes send a JSON integer or a decimal STRING (e.g. \"3.5\") -- JSON floats are rejected; the decimal string is stored as an exact typed number. For enum attributes the string must be one of the attribute's allowed_values (a miss is rejected with enum_value_not_allowed listing them).",
+        "MUST match that attribute's declared value_kind. For number attributes send a JSON integer or a decimal STRING (e.g. \"3.5\"); JSON floats are rejected, and the decimal string is stored as an exact typed number. For enum attributes the string must be one of the attribute's allowed_values (a miss is rejected with enum_value_not_allowed listing them).",
       ),
       provenance_class: provenanceClass,
       asof: asofSchema,
@@ -322,12 +328,12 @@ server.registerTool(
         .number()
         .int()
         .optional()
-        .describe("state as of this committed transaction. EXACTLY ONE of transaction_id or as_of_time must be supplied -- both, or neither, is rejected."),
+        .describe("state as of this committed transaction. EXACTLY ONE of transaction_id or as_of_time must be supplied; both, or neither, is rejected."),
       as_of_time: z
         .number()
         .optional()
         .describe(
-          "Unix epoch seconds (JSON number); an ISO-8601 string is rejected. Resolved to the latest transaction committed at or before this time. EXACTLY ONE of transaction_id or as_of_time must be supplied -- both, or neither, is rejected.",
+          "Unix epoch seconds (JSON number); an ISO-8601 string is rejected. Resolved to the latest transaction committed at or before this time. EXACTLY ONE of transaction_id or as_of_time must be supplied; both, or neither, is rejected.",
         ),
     },
   },
@@ -385,7 +391,7 @@ server.registerTool(
   "describe_schema",
   {
     description:
-      "Discover the legal attribute vocabulary, and your own channel's provenance-class ceiling, before asserting. The ceiling reported is always this session's own -- identity is fixed by the server's configuration, not an argument.",
+      "Discover the legal attribute vocabulary, and your own channel's provenance-class ceiling, before asserting. The ceiling reported is always this session's own: identity is fixed by the server's configuration, not an argument.",
     inputSchema: {
       attribute: z.string().optional().describe("describe just this one; omitted returns the full schema"),
     },
@@ -397,7 +403,7 @@ server.registerTool(
   "evaluate",
   {
     description:
-      "Evaluate a compliance requirement against the FACT STORE and return a verdict (compliant | non_compliant | cannot_evaluate) with cited evidence. Evidence comes only from facts previously asserted into the store -- typed, currency-checked at evaluated_at, and carrying the provenance class the store recorded at assert time (ceilings applied); there is no way to supply evidence in this call. A missing, expired, conflicting, or review-blocked fact yields cannot_evaluate with the gap named in reason (stop-work default), never a verdict computed from a partial store.",
+      "Evaluate a compliance requirement against the FACT STORE and return a verdict (compliant | non_compliant | cannot_evaluate) with cited evidence. Evidence comes only from facts previously asserted into the store: typed, currency-checked at evaluated_at, and carrying the provenance class the store recorded at assert time (ceilings applied); there is no way to supply evidence in this call. A missing, expired, conflicting, or review-blocked fact yields cannot_evaluate with the gap named in reason (stop-work default), never a verdict computed from a partial store.",
     inputSchema: {
       rule_set_version: z.string().describe("free-form rule-set label echoed into the verdict for the audit trail"),
       evaluated_at: z
@@ -420,7 +426,7 @@ server.registerTool(
             measured_attribute: z.string().describe("the number-kinded attribute holding the measured value"),
             min_feet: z
               .string()
-              .describe("the threshold as a decimal STRING (e.g. \"5.0\") -- exact decimal, never a JSON float"),
+              .describe("the threshold as a decimal STRING (e.g. \"5.0\"): exact decimal, never a JSON float"),
           }),
           z.object({
             kind: z.literal("required_evidence_present"),

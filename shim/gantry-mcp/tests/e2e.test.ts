@@ -1,7 +1,7 @@
 // Real end-to-end test: a real MCP client talks to the real shim
 // (spawned as a subprocess), which spawns the real bin/mcp binary.
 // Confirms the shim is pure pass-through (mcp-wire.md's validation
-// rule) -- not a unit test against a mocked transport.
+// rule), not a unit test against a mocked transport.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -20,7 +20,7 @@ function textOf(result: { content: Array<{ type: string; text?: string }> }): un
 }
 
 // The MCP SDK reports a thrown handler error as a CallToolResult with
-// isError set and the message as text content -- these helpers read
+// isError set and the message as text content; these helpers read
 // that shape for the dead-child tests below.
 function errorTextOf(result: { content: Array<{ type: string; text?: string }> }): string {
   return result.content[0]?.text ?? "";
@@ -132,8 +132,8 @@ test("evaluate: a store-backed verdict whose cited evidence carries the stored E
   try {
     // Declared "measured" through agent-session-1, whose default-schema
     // channel ceiling is "attested": the store records the min. The
-    // verdict's citation must report that stored effective class --
-    // never the declaration -- all the way through client -> shim ->
+    // verdict's citation must report that stored effective class,
+    // never the declaration, all the way through client -> shim ->
     // bin/mcp -> Factlog.evidence_for -> Decide.
     const asserted = await client.callTool({
       name: "assert_fact",
@@ -346,7 +346,7 @@ test("a call made after bin/mcp has exited fails explicitly instead of hanging",
   try {
     // The MCP SDK reports a tool handler's thrown error as a normal
     // (non-exceptional) CallToolResult with isError set, not a
-    // protocol-level rejection -- a dead child must still surface as
+    // protocol-level rejection. A dead child must still surface as
     // isError, never as a call that resolves looking like success or
     // one that just hangs.
     const result = await client.callTool({
@@ -365,7 +365,7 @@ test("child dying mid-session rejects in-flight AND subsequent calls with a rest
   await client.connect(transport);
   try {
     // Two calls pipelined: the first is in-flight when the child dies,
-    // the second is queued behind it -- both must reject, neither hang.
+    // the second is queued behind it. Both must reject, neither hang.
     const [first, second] = await Promise.all([
       client.callTool({ name: "get_current", arguments: { entity: "job_1" } }),
       client.callTool({ name: "get_current", arguments: { entity: "job_2" } }),
@@ -390,7 +390,7 @@ test("child dying mid-session rejects in-flight AND subsequent calls with a rest
 
 test("EPIPE on the child's stdin (child alive, read end closed) rejects the call instead of crashing the shim", async () => {
   // Closes its stdin immediately but keeps running: the shim's next
-  // write gets EPIPE with NO exit event to hide behind -- exactly the
+  // write gets EPIPE with NO exit event to hide behind: exactly the
   // death-window crash the stdin 'error' listener exists for.
   const { client, transport } = connectShim({ GANTRY_BIN_MCP_PATH: fakeChild("#!/bin/sh\nexec 0<&-\nsleep 10\n") });
   await client.connect(transport);
@@ -411,7 +411,7 @@ test("EPIPE on the child's stdin (child alive, read end closed) rejects the call
   }
 });
 
-test("a stray line on the child's stdout is fatal and explicit -- never silently misattributed to a pending call", async () => {
+test("a stray line on the child's stdout is fatal and explicit, never silently misattributed to a pending call", async () => {
   // Wrapper around the REAL bin/mcp: it reads the first request,
   // injects a bogus-but-well-formed response line (no id), then hands
   // the request and the rest of stdin to the real binary. Under the

@@ -1,4 +1,4 @@
-"""T038 (FR-020): classification, clause_citation_classification,
+"""classification, clause_citation_classification,
 quantity_fidelity_classification, and reason_classification must never
 be merged/aliased to each other in report.py's output for a single
 Decide-axis Outcome."""
@@ -15,7 +15,7 @@ def test_verdict_and_reason_checks_are_independent_fields():
     assert classification == "true"
     qty = classify_quantity_fidelity("measured clearance 99.0ft is below the required 5.0ft", ["3.5"], "5.0")
     assert qty == "false", "fabricated measured-value should fail quantity-fidelity independently of verdict correctness"
-    # The two must be distinguishable -- a report reader must be able to see
+    # The two must be distinguishable: a report reader must be able to see
     # "right verdict, wrong reason" rather than one merged figure.
     assert (classification, qty) == ("true", "false"), (
         "verdict correctness and quantity fidelity must hold independent values for the same outcome"

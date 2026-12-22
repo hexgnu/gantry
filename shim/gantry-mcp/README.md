@@ -5,14 +5,14 @@ Thin MCP stdio shim fronting the `bin/mcp` OCaml binary (specs/001-fact-groundin
 ## Setup
 
 1. Build the binary first: `eval $(opam env) && dune build bin/mcp/main.exe` (repo root).
-2. `npm ci` (dependencies are caret-ranged; `ci` pins you to the lockfile), then `npm run build`. Tests: `npm test`.
+2. `pnpm install --frozen-lockfile` (dependencies are caret-ranged; the frozen lockfile pins resolution), then `pnpm run build`. Tests: `pnpm test`.
 
 ## Environment
 
-- `GANTRY_CALLER_IDENTITY` — required; the session's registered caller-channel identity. The shim refuses to start without it and injects it into every identity-carrying call (a client-supplied `caller_identity` is overridden).
-- `GANTRY_BIN_MCP_PATH` — path to the `bin/mcp` binary, used exactly as given. Default: `_build/default/bin/mcp/main.exe` resolved relative to this module (not the cwd — MCP clients launch servers from arbitrary directories).
-- `GANTRY_FACTLOG_LOG` / `GANTRY_FACTLOG_SCHEMA` — passed through to the binary: transaction-log path (default `factlog.jsonl` in the binary's cwd) and schema-config override.
-- `GANTRY_CALL_TIMEOUT_MS` — per-call answer deadline, default 30000; must be a positive number or the shim refuses to start.
+The repo README's "Environment variables" table is the single source for all `GANTRY_*` variables and their defaults. Shim-specific behavior worth knowing:
+
+- `GANTRY_CALLER_IDENTITY` is required: the shim refuses to start without it and injects it into every identity-carrying call. A client-supplied `caller_identity` is overridden.
+- `GANTRY_BIN_MCP_PATH` is used exactly as given; its default resolves relative to this module, not the cwd, because MCP clients launch servers from arbitrary directories.
 
 ## Sample MCP client config
 

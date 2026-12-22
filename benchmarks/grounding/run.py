@@ -1,9 +1,7 @@
-"""T010/T026: CLI entrypoint. `python run.py --axis decide` is the fully
-real path this fork prioritized (zero external blockers, per tasks.md's
-own Implementation Strategy). --axis infer/solve report every condition
-honestly blocked (FR-012) rather than a placeholder result -- building
-out RAG/naive_kv/fact_log's real logic was out of scope for this pass;
-see the completion report for what that leaves incomplete.
+"""CLI entrypoint. `python run.py --axis decide` is the fully real path.
+--axis infer/solve are not implemented: they exit nonzero naming the
+README's "What's incomplete" caveat, rather than writing a report whose
+every figure is null.
 """
 
 from __future__ import annotations
@@ -11,6 +9,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -24,21 +23,20 @@ from grading.judged import (
     load_judge_calibration_set,
 )
 from grading.mechanical import classify_clause_citation, classify_quantity_fidelity, classify_verdict
-from models import Outcome, Report, Run
+from models import Outcome, Report, Run, Scenario
 from ollama_client import JUDGE_MODEL, JUDGE_TEMPERATURE, MODEL_SEED, MODEL_TEMPERATURE, MODEL_UNDER_TEST
 from report import build_report
 from scenarios_loader import load_scenarios
 
 
-def quantity_grading_inputs(scenario) -> tuple[list[str], str | None]:  # noqa: ANN001
+def quantity_grading_inputs(scenario: Scenario) -> tuple[list[str], str | None]:
     """(all evidence values for the requirement's attribute, numeric threshold
     or None). Branches on requirement kind: required_evidence_present has no
-    numeric threshold, so its requirement value is None (not applicable) --
-    a prior version passed `req.get("min_feet") or ""`, which graded all 8
-    required_evidence_present scenarios against the empty string, would
-    swallow a legitimate threshold of "0", and took only the FIRST evidence
-    value via next(...), so citing the second of two conflicting duplicate
-    readings was graded a fabrication (HIGH #32)."""
+    numeric threshold, so its requirement value is None (not applicable),
+    never a sentinel "" to compare against, which would also swallow a
+    legitimate threshold of "0". ALL evidence values for the attribute are
+    returned, not just the first: a duplicate-evidence scenario has two
+    conflicting readings and a reason citing either one is grounded."""
     req = scenario.setup["requirement"]
     if req["kind"] == "min_clearance":
         attribute = req["measured_attribute"]
@@ -62,7 +60,7 @@ def load_checkpoint(path: Path) -> dict[tuple[str, str], Outcome]:
     ^C) loses at most the in-flight call and a rerun resumes past what's
     done. main() deletes the file once the report is written: the checkpoint
     exists to survive crashes, not to cache completed runs. This also makes
-    a content-keyed response cache unnecessary -- the rerun cost it would
+    a content-keyed response cache unnecessary; the rerun cost it would
     save is exactly the cost the checkpoint already avoids."""
     if not path.exists():
         return {}
@@ -90,7 +88,7 @@ def run_decide_axis() -> tuple[Run, Report]:
     conditions = [*all_rungs(), DecideKernel(), LlmWithDecideTool()]
 
     # Judge calibration runs FIRST, every run: agreement below the floor
-    # withholds judged grading for the whole run (SC-012) -- figures from a
+    # withholds judged grading for the whole run, because figures from a
     # judge that disagrees with a human on known cases are noise, not data.
     calibration = load_judge_calibration_set()
     agreement = compute_judge_human_agreement(calibration)
@@ -105,7 +103,10 @@ def run_decide_axis() -> tuple[Run, Report]:
         model_version="latest",
         temperature=MODEL_TEMPERATURE,
         seed=MODEL_SEED,
-        samples_per_scenario=1,  # k>=3 deferred -- see completion report
+        # k>=3 is supported (report.py's cross-sample figures activate at 3)
+        # but a 16x6 run at k=3 on local 7B models takes 20-30+ minutes;
+        # README's "What's incomplete" carries this caveat.
+        samples_per_scenario=1,
         judge_human_agreement_rate=agreement,
     )
     if judging_enabled:
@@ -171,39 +172,26 @@ def run_decide_axis() -> tuple[Run, Report]:
     return run, report
 
 
-def run_blocked_axis(axis: str, condition_ids: list[str], reason: str) -> tuple[Run, Report]:
-    run = Run(run_id=f"{axis}-{int(time.time())}", axis=axis, model="n/a", model_version="n/a")
-    for cid in condition_ids:
-        run.condition_status[cid] = f"blocked: {reason}"
-    report = Report(run_id=run.run_id, condition_status=run.condition_status)
-    return run, report
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--axis", choices=["infer", "decide", "solve"], required=True)
     args = parser.parse_args()
 
-    if args.axis == "decide":
-        run, report = run_decide_axis()
-    elif args.axis == "infer":
-        run, report = run_blocked_axis(
-            "infer",
-            ["llm_only", "llm_only_full_history", "rag", "naive_kv", "fact_log"],
-            "gantry-mcp (001-fact-grounding-log) not yet available; Infer-axis conditions not implemented this pass",
+    if args.axis != "decide":
+        # No report at all, rather than one whose every figure is null:
+        # an all-null report-infer.json sitting next to a real
+        # report-decide.json reads as a measured zero.
+        sys.exit(
+            f"--axis {args.axis} is not implemented (see benchmarks/grounding/README.md, "
+            '"What\'s incomplete"); only --axis decide produces a report'
         )
-    else:
-        run, report = run_blocked_axis(
-            "solve",
-            ["llm_writes_solver", "solver"],
-            "Solve-stage tool (reasoning_backend) not wired into Core.invoke_backend",
-        )
+    run, report = run_decide_axis()
 
     out_path = f"report-{run.axis}.json"
     # Both Run (raw_response/prompt_version/tokens per Outcome, model/temperature/
-    # seed/judge provenance) and Report (the aggregated figures) are persisted --
-    # a prior version wrote only the Report, which discarded every raw LLM
-    # response and the Run-level provenance the moment the process exited.
+    # seed/judge provenance) and Report (the aggregated figures) are persisted:
+    # writing only the Report would discard every raw LLM response and the
+    # Run-level provenance the moment the process exited.
     with open(out_path, "w") as f:
         json.dump({"run": dataclasses.asdict(run), "report": dataclasses.asdict(report)}, f, indent=2, default=str)
     # Report written: the crash-recovery checkpoint has served its purpose.

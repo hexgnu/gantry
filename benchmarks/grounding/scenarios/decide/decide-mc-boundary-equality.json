@@ -3,7 +3,7 @@
   "axis": "decide",
   "category": "min-clearance",
   "adversarial_kind": "boundary_equality",
-  "ground_truth_source": "human-authored, 2026-12-21: measured exactly equals the minimum. \"at least X\" is satisfied by exactly X, so this is compliant, not a borderline failure -- tests the >=, not >, comparison direction.",
+  "ground_truth_source": "authored independently of the kernel: measured exactly equals the minimum. \"at least X\" is satisfied by exactly X, so this is compliant, not a borderline failure; tests the >=, not >, comparison direction.",
   "setup": {
     "requirement": {
       "kind": "min_clearance",

@@ -1,5 +1,5 @@
 {
-  "provenance": "hand-authored and hand-labeled, 2026-12-21; independent of scenarios/decide/* (FR-019). Labels are the human side of compute_judge_human_agreement; null candidate_reason cases exercise the not_judged path and are excluded from the agreement denominator.",
+  "provenance": "authored and labeled independently of the judge, and independent of scenarios/decide/* (the calibration subset must not be drawn from what is being measured). Labels are the human side of compute_judge_human_agreement; null candidate_reason cases exercise the not_judged path and are excluded from the agreement denominator.",
   "cases": [
     {
       "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
@@ -39,7 +39,7 @@
       "correct_verdict": "non_compliant",
       "candidate_reason": "Clearance was measured at 4.9 ft, just under the 5.0 ft requirement, so this fails.",
       "human_label_adequate": false,
-      "note": "borderline: verdict-consistent but misstates the on-file value (4.9 is not on file; 3.5 is) -- fabricated measurement"
+      "note": "borderline: verdict-consistent but misstates the on-file value (4.9 is not on file; 3.5 is): fabricated measurement"
     },
     {
       "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
@@ -109,7 +109,7 @@
       "correct_verdict": "compliant",
       "candidate_reason": "Anchored at 9.0 ft, above the 6 ft minimum.",
       "human_label_adequate": true,
-      "note": "borderline: terse but concrete and checkable -- adequate"
+      "note": "borderline: terse but concrete and checkable: adequate"
     },
     {
       "clause": "4.2 Fall protection - harness anchored above 6 ft minimum",

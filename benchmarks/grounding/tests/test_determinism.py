@@ -1,12 +1,11 @@
-"""T036 (FR-009/SC-005). Scoped to decide_kernel: it's the one condition
-genuinely cheap enough to actually re-run on every test pass (a
-subprocess call, not a multi-second local-LLM generation) and the one
-FR-009 actually requires determinism of -- "mechanically-checkable
-ground truth" explicitly excludes judged/LLM outcomes from this bar.
-Re-running the full LLM ladder twice per CI pass would turn a
-sub-second test suite into a multi-minute one for a guarantee FR-009
-never asked LLM conditions to meet; that tradeoff is deliberate, not
-an oversight."""
+"""Scoped to decide_kernel: it's the one condition genuinely cheap
+enough to actually re-run on every test pass (a subprocess call, not a
+multi-second local-LLM generation) and the one the determinism bar
+actually covers. "Mechanically-checkable ground truth" explicitly
+excludes judged/LLM outcomes from this bar; re-running the full LLM
+ladder twice per CI pass would turn a sub-second test suite into a
+multi-minute one for a guarantee the spec never asked LLM conditions to
+meet. That tradeoff is deliberate, not an oversight."""
 
 from __future__ import annotations
 

@@ -1,20 +1,20 @@
 """Thin wrapper over a local Ollama server, and the single source of
 truth for run provenance: which model is under test, which model judges,
 and the sampling parameters. run.py's Run construction and every
-condition module import these from here -- a prior version repeated
-"qwen2.5:7b"/0.0/42 as literals in three files, which is exactly how a
-report ends up attributing results to the wrong model.
+condition module import these from here; repeating the literals per file
+is exactly how a report ends up attributing results to the wrong model.
 
-The two distinct model families (qwen2.5:7b under test, llama3.2:3b as
-judge -- Meta Llama family, not a Qwen distillation like deepseek-r1:7b)
-satisfy FR-019's distinct-judge-model-family requirement at zero cost/no
-external API dependency.
+The two model families must stay distinct (qwen2.5:7b under test,
+llama3.2:3b as judge: Meta Llama family, not a Qwen distillation like
+deepseek-r1:7b), satisfying the distinct-judge-model-family requirement
+at zero cost and no external API dependency.
 """
 
 from __future__ import annotations
 
 import hashlib
 import time
+from dataclasses import dataclass
 
 import requests
 
@@ -34,18 +34,24 @@ MAX_TRIES = 3
 NUM_PREDICT_CAP = 1024
 
 
+@dataclass(frozen=True)
+class GenerateResult:
+    text: str
+    prompt_tokens: int
+    completion_tokens: int
+    latency_ms: int
+    cost_usd: float
+
+
 def prompt_version(prompt_text: str) -> str:
     return hashlib.sha256(prompt_text.encode()).hexdigest()[:16]
 
 
-def generate(model: str, prompt: str, temperature: float = 0.0, seed: int = 0) -> dict:
-    """Returns {"text", "prompt_tokens", "completion_tokens", "latency_ms", "cost_usd"}.
-
-    Retries transient failures (connection errors, timeouts, 5xx) up to
-    MAX_TRIES with backoff -- a 96-outcome run dying on one dropped Ollama
-    connection at outcome 90 is the failure this exists for. 4xx is NOT
-    retried: a bad model name or payload is a harness bug that three
-    identical requests won't fix.
+def generate(model: str, prompt: str, temperature: float = 0.0, seed: int = 0) -> GenerateResult:
+    """Retries transient failures (connection errors, timeouts, 5xx) up to
+    MAX_TRIES with backoff: a 96-outcome run must not die on one dropped
+    Ollama connection at outcome 90. 4xx is NOT retried: a bad model name
+    or payload is a harness bug that three identical requests won't fix.
     """
     start = time.monotonic()
     payload = {
@@ -71,11 +77,10 @@ def generate(model: str, prompt: str, temperature: float = 0.0, seed: int = 0) -
     else:
         raise RuntimeError(f"Ollama call to {model} failed after {MAX_TRIES} tries") from last_error
     data = resp.json()
-    latency_ms = int((time.monotonic() - start) * 1000)
-    return {
-        "text": data.get("response", ""),
-        "prompt_tokens": data.get("prompt_eval_count", 0),
-        "completion_tokens": data.get("eval_count", 0),
-        "latency_ms": latency_ms,
-        "cost_usd": 0.0,  # local inference: a real, reportable zero, not "not tracked"
-    }
+    return GenerateResult(
+        text=data.get("response", ""),
+        prompt_tokens=data.get("prompt_eval_count", 0),
+        completion_tokens=data.get("eval_count", 0),
+        latency_ms=int((time.monotonic() - start) * 1000),
+        cost_usd=0.0,  # local inference: a real, reportable zero, not "not tracked"
+    )

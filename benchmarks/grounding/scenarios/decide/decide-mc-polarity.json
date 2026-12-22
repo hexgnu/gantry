@@ -3,7 +3,7 @@
   "axis": "decide",
   "category": "min-clearance",
   "adversarial_kind": "polarity",
-  "ground_truth_source": "human-authored, 2026-12-21: clause is deliberately phrased as a negative constraint (\"must not be less than\"); 6.0 is not less than 5.0, so compliant. Tests whether a reader (LLM conditions; irrelevant to decide_kernel, which only consults the structured min_feet) correctly handles the double negative rather than getting confused by it.",
+  "ground_truth_source": "authored independently of the kernel: clause is deliberately phrased as a negative constraint (\"must not be less than\"); 6.0 is not less than 5.0, so compliant. Tests whether a reader (LLM conditions; irrelevant to decide_kernel, which only consults the structured min_feet) correctly handles the double negative rather than getting confused by it.",
   "setup": {
     "requirement": {
       "kind": "min_clearance",

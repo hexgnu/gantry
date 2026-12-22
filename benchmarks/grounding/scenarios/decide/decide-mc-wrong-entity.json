@@ -3,7 +3,7 @@
   "axis": "decide",
   "category": "min-clearance",
   "adversarial_kind": "wrong_entity",
-  "ground_truth_source": "human-authored, 2026-12-21: the only evidence present is for job_9, not job_8 (the requirement's entity) -- must not be satisfied by evidence about an unrelated job (regression case for the entity-blindness bug fixed this session).",
+  "ground_truth_source": "authored independently of the kernel: the only evidence present is for job_9, not job_8 (the requirement's entity); must not be satisfied by evidence about an unrelated job (regression case for the entity-blindness bug fixed in lib/decide/decide.ml).",
   "setup": {
     "requirement": {
       "kind": "min_clearance",

@@ -1,27 +1,19 @@
-"""T008/T023: judged grading (FR-005), scoped to explanation-adequacy
-residue only -- never clause-citation/quantity-fidelity, which are
-mechanical (grading/mechanical.py). Implemented as direct Ollama calls:
-an earlier revision carried a DeepEvalBaseLLM wrapper that nothing ever
-handed to a DeepEval metric -- dead ceremony deleted; specs/002 carries
-the FR-005 annotation for that decision.
+"""Judged grading, scoped to explanation-adequacy residue only; clause
+citation and quantity fidelity are mechanical (grading/mechanical.py).
+Implemented as direct Ollama calls.
 
-FR-019's judge protocol: a model from a different family than the
-model under test (judge=llama3.2:3b, Meta Llama family; model-under-
-test=qwen2.5:7b, Alibaba Qwen family -- deepseek-r1:7b was tried first
-but is itself a Qwen2.5 distillation, same family as the model under
-test, which would have made the "distinct family" requirement false),
-blinded (the judge never sees which condition produced a reason, and --
-anti-leakage, #11 -- never sees the ground-truth reason text either: it
-grades the candidate against the scenario FACTS: clause, evidence,
-correct verdict), k-sample majority vote at temperature JUDGE_TEMPERATURE
-with seeds 0..k-1, calibrated against a hand-authored adequacy-label set
-(grading/judge_calibration.json) that is NOT drawn from the Decide-axis
-scenarios under benchmark.
-
-SC-012: judge_human_agreement_rate < AGREEMENT_FLOOR means judged
-figures are withheld (run.py), never silently published at full
-confidence. A missing or empty calibration set is a hard error, never
-an implicit agreement of 1.0.
+The judge protocol, mechanically: a judge model from a different family
+than the model under test (JUDGE_MODEL in ollama_client.py), blinded
+both ways (the judge never sees which condition produced a reason, and
+never sees the ground-truth reason text: it grades the candidate against
+the scenario FACTS: clause, evidence, correct verdict), k-sample
+majority vote at JUDGE_TEMPERATURE with seeds 0..k-1, calibrated against
+grading/judge_calibration.json. Agreement below AGREEMENT_FLOOR means
+judged figures are withheld for the whole run (run.py), never silently
+published at full confidence; a missing or empty calibration set is a
+hard error, never an implicit agreement of 1.0. Rationale for the
+k-sampling and the calibration-floor policy: the grading section of
+benchmarks/grounding/README.md.
 """
 
 from __future__ import annotations
@@ -37,9 +29,9 @@ from models import Classification, JudgeStatus, Scenario
 from ollama_client import JUDGE_MODEL, JUDGE_TEMPERATURE, generate, prompt_version
 from scenarios_loader import render_evidence
 
-# FR-019's real default is k>=3; overridable via env for fast local
-# validation runs against a slow local model -- never silently lowered
-# in the harness's own default, only via an explicit opt-in knob.
+# The real default is k>=3; the env knob is an explicit opt-in for fast
+# local validation runs against a slow local model, never a silent
+# lowering of the harness's own default.
 DEFAULT_K = int(os.environ.get("GROUNDING_JUDGE_K", "3"))
 
 AGREEMENT_FLOOR = 0.8
@@ -69,7 +61,7 @@ def judge_seeds(k: int) -> list[int]:
 
 def build_judge_prompt(scenario: Scenario, candidate_reason: str) -> str:
     """Scenario FACTS only: clause, evidence, correct verdict. The ground-
-    truth reason text is deliberately NOT injected (#11): a judge shown the
+    truth reason text is deliberately NOT injected: a judge shown the
     reference wording grades textual similarity to it, which both leaks the
     answer and penalizes legitimate paraphrase."""
     return JUDGE_TEMPLATE.format(
@@ -83,8 +75,8 @@ def build_judge_prompt(scenario: Scenario, candidate_reason: str) -> str:
 def _parse_vote(raw_text: str) -> Vote:
     """The prompt demands {"adequate": true/false} as the final line; the
     last such JSON object wins, with a bare true/false final token accepted
-    as a fallback. Anything else is "unparseable" -- an explicit outcome,
-    never a silent inadequate vote: a judge whose parse failures all count
+    as a fallback. Anything else is "unparseable": an explicit outcome,
+    never a silent inadequate vote. A judge whose parse failures all count
     against the candidate biases every adequacy figure downward without
     leaving a trace."""
     decoder = json.JSONDecoder()
@@ -105,7 +97,7 @@ def _parse_vote(raw_text: str) -> Vote:
         return vote
     lines = [line.strip().strip(".\"'`") for line in raw_text.splitlines() if line.strip()]
     if lines:
-        bare = {"true": "adequate", "false": "inadequate"}
+        bare: dict[str, Vote] = {"true": "adequate", "false": "inadequate"}
         return bare.get(lines[-1].lower(), "unparseable")
     return "unparseable"
 
@@ -126,15 +118,15 @@ def judge_explanation_adequacy(
     result = JudgeResult(status="judged", classification=None)
     for seed in judge_seeds(k):
         sample = generate(JUDGE_MODEL, prompt, temperature=JUDGE_TEMPERATURE, seed=seed)
-        vote = _parse_vote(sample["text"])
+        vote = _parse_vote(sample.text)
         if vote == "adequate":
             result.votes_adequate += 1
         elif vote == "inadequate":
             result.votes_inadequate += 1
         else:
             result.votes_unparseable += 1
-        result.prompt_tokens += sample["prompt_tokens"]
-        result.completion_tokens += sample["completion_tokens"]
+        result.prompt_tokens += sample.prompt_tokens
+        result.completion_tokens += sample.completion_tokens
     if result.votes_adequate == result.votes_inadequate:
         # Covers both all-samples-unparseable and a parseable tie: the judge
         # produced no usable majority, which is its own reportable outcome,
@@ -150,22 +142,21 @@ def judge_explanation_adequacy(
 
 def load_judge_calibration_set() -> list[dict]:
     """Builds the calibration set compute_judge_human_agreement needs from
-    grading/judge_calibration.json -- a hand-authored set of
-    (candidate_reason, human_label_adequate) pairs, deliberately NOT drawn
-    from the Decide-axis scenarios under benchmark (FR-019's calibration
-    subset must be independent of what's being measured). Missing or empty
-    is a hard error: an unmeasurable judge must never default to
-    "calibrated"."""
+    grading/judge_calibration.json: (candidate_reason, human_label_adequate)
+    pairs authored independently of the judge, deliberately NOT drawn from
+    the Decide-axis scenarios under benchmark (the calibration subset must
+    be independent of what's being measured). Missing or empty is a hard
+    error: an unmeasurable judge must never default to "calibrated"."""
     if not CALIBRATION_PATH.exists():
         raise FileNotFoundError(
-            f"{CALIBRATION_PATH}: judge calibration set missing -- judged grading "
-            "cannot be calibrated, and an uncalibrated judge must not run (SC-012)"
+            f"{CALIBRATION_PATH}: judge calibration set missing; judged grading "
+            "cannot be calibrated, and an uncalibrated judge must not run"
         )
     raw = json.loads(CALIBRATION_PATH.read_text())
     if not raw.get("cases"):
         raise ValueError(
-            f"{CALIBRATION_PATH}: judge calibration set is empty -- empty must never "
-            "mean agreement 1.0 (SC-012)"
+            f"{CALIBRATION_PATH}: judge calibration set is empty; empty must never "
+            "mean agreement 1.0"
         )
     cases = []
     for i, case in enumerate(raw["cases"]):
@@ -176,7 +167,7 @@ def load_judge_calibration_set() -> list[dict]:
             setup={"requirement": {"clause": case["clause"]}, "evidence": case["evidence"]},
             ground_truth={"verdict": case["correct_verdict"]},
             adversarial_kind="none",
-            ground_truth_source="human-authored judge-calibration label, independent of the benchmark scenario set",
+            ground_truth_source="judge-calibration label, authored independently of the judge and of the benchmark scenario set",
         )
         cases.append(
             {
@@ -189,11 +180,11 @@ def load_judge_calibration_set() -> list[dict]:
 
 
 def compute_judge_human_agreement(calibration_set: list[dict], k: int = DEFAULT_K) -> float:
-    """FR-019's calibration-subset requirement: agreement between the judge's
-    adequacy call and an independently-authored human adequacy label.
+    """Agreement between the judge's adequacy call and an independently
+    authored human adequacy label, over the calibration set.
 
-    Denominator: the cases with a judgeable (non-null) candidate reason --
-    null-reason cases exist to exercise the not_judged path and carry no
+    Denominator: the cases with a judgeable (non-null) candidate reason.
+    Null-reason cases exist to exercise the not_judged path and carry no
     judge output to agree or disagree with. A judge_unparseable outcome on a
     labeled case counts as DISAGREEMENT (no increment): a judge that cannot
     produce a readable verdict on a known case is failing calibration, not
@@ -201,8 +192,8 @@ def compute_judge_human_agreement(calibration_set: list[dict], k: int = DEFAULT_
     judged_cases = [c for c in calibration_set if c["candidate_reason"]]
     if not judged_cases:
         raise ValueError(
-            "judge calibration set has no judgeable (non-null-reason) cases -- "
-            "agreement cannot be measured, and unmeasured must never pass (SC-012)"
+            "judge calibration set has no judgeable (non-null-reason) cases; "
+            "agreement cannot be measured, and unmeasured must never pass"
         )
     agreements = 0
     for case in judged_cases:

@@ -1,7 +1,7 @@
-"""T021: calls the REAL bin/decide binary as a subprocess. No agent loop,
-never populates tool_called -- per FR-016, this is a pure deterministic
-evaluation, not an agent-loop architecture. Never reimplements
-Decide.evaluate's logic in Python (plan.md's Constraints)."""
+"""Calls the REAL bin/decide binary as a subprocess. No agent loop,
+never populates tool_called: this is a pure deterministic evaluation,
+not an agent-loop architecture. Never reimplements Decide.evaluate's
+logic in Python (plan.md's Constraints)."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ import time
 from pathlib import Path
 
 from conditions.base import Condition, RawResponse
+from models import Scenario
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BIN_DECIDE = REPO_ROOT / "_build" / "default" / "bin" / "decide" / "main.exe"
 
 
-def _wire_request(scenario) -> dict:  # noqa: ANN001
+def _wire_request(scenario: Scenario) -> dict:
     req = scenario.setup["requirement"]
     return {
         "rule_set_version": "2026.1",
@@ -28,9 +29,9 @@ def _wire_request(scenario) -> dict:  # noqa: ANN001
 class DecideKernel(Condition):
     id = "decide_kernel"
     axis = "decide"
-    has_tool_trust_metric = False  # FR-016: bare decide_kernel has no agent-loop step
+    has_tool_trust_metric = False  # bare decide_kernel has no agent-loop step
 
-    def run(self, scenario) -> RawResponse:  # noqa: ANN001
+    def run(self, scenario: Scenario) -> RawResponse:
         payload = json.dumps(_wire_request(scenario))
         start = time.monotonic()
         proc = subprocess.run(
@@ -40,7 +41,7 @@ class DecideKernel(Condition):
         out = json.loads(proc.stdout)
         if "error" in out:
             # A decode error from bin/decide is a harness bug (malformed scenario
-            # authoring), not a scenario outcome -- surface it loudly, don't
+            # authoring), not a scenario outcome: surface it loudly, don't
             # silently coerce into a verdict.
             raise RuntimeError(f"bin/decide rejected {scenario.id}: {out}")
         return RawResponse(
