@@ -1,5 +1,5 @@
 (test
  (name test_mcp)
- (libraries core factlog decide mcp yojson unix)
+ (libraries core factlog decide mcp yojson unix testkit)
  (flags
   (:standard -warn-error +8)))

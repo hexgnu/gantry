@@ -3,7 +3,7 @@
 %
 % Genuinely NP-hard, not just bipartite matching: assignment (which tech
 % does which job) AND sequencing (travel-feasible order across slots)
-% both matter simultaneously -- a Generalized Assignment Problem with
+% both matter simultaneously: a Generalized Assignment Problem with
 % routing constraints, same shape as vehicle routing with time windows.
 
 technician(t1; t2; t3; t4).
@@ -16,7 +16,7 @@ zone(z1; z2; z3).
 adjacent(Z, Z) :- zone(Z).
 adjacent(z1, z2). adjacent(z2, z1).
 adjacent(z2, z3). adjacent(z3, z2).
-% z1 and z3 are NOT adjacent -- crossing requires passing through z2,
+% z1 and z3 are NOT adjacent: crossing requires passing through z2,
 % i.e. cannot go directly z1 -> z3 in one slot transition.
 
 cert(cert_generator; cert_hvac; cert_dc_plant).
@@ -37,7 +37,7 @@ requires(j8, cert_hvac).      job_zone(j8, z1). job_slot(j8, 3).
 requires(j9, cert_dc_plant).  job_zone(j9, z1). job_slot(j9, 3).
 requires(j10, cert_generator). job_zone(j10, z2). job_slot(j10, 3).
 
-% Each job gets at most one technician (not every job need be covered --
+% Each job gets at most one technician (not every job need be covered;
 % that's the optimization: maximize coverage subject to feasibility).
 { assign(J, T) : technician(T), certified(T, C) } 1 :- job(J), requires(J, C).
 

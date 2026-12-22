@@ -1,7 +1,7 @@
 (* EAVT fact store (spec 001-fact-grounding-log). See factlog.mli for
    the public contract and why [t]/[fact] are abstract. Storage: two
    in-memory tables (Fact index, Transaction log) per data-model.md's
-   Storage engine decision -- no embedded KV library, durable via a
+   Storage engine decision: no embedded KV library, durable via a
    flat append-only JSON-lines log file replayed on [open_]. *)
 
 type value_kind = Str_kind | Num_kind | Bool_kind | Enum_kind
@@ -20,10 +20,9 @@ type config = {
   caller_channels : (string * Core.provenance_class) list;
 }
 
-(* [quote] is the source span that justified an llm_extracted fact
-   (task #56): validation used to check it and throw it away, so a
-   reviewer could never see the evidence. Persisted whenever the caller
-   sent one; absent on old log lines simply means "none recorded". *)
+(* [quote] is the source span that justified an llm_extracted fact,
+   persisted whenever the caller sent one so a reviewer can see the
+   evidence; absent on old log lines simply means "none recorded". *)
 type fact_row = {
   value : Core.value;
   provenance_class : Core.provenance_class;
@@ -46,11 +45,11 @@ and asserted_fact = { af_entity : string; af_attribute : string; af_effective_pr
    one caller. [payload_digest] fingerprints the facts exactly as sent
    plus the shared source_text; a retry with the same (caller, key) and
    the same digest replays [cached_ok], the same key with a DIFFERENT
-   digest is a caller bug surfaced as [`Idempotency_key_reuse] -- never
+   digest is a caller bug surfaced as [`Idempotency_key_reuse], never
    a silently-returned ack for facts that were not committed. Both the
    key and the digest are persisted in the transaction's log line so
-   the table survives a restart (the original exploit: restart + retry
-   minted a duplicate transaction). *)
+   the table survives a restart; without that, a restart followed by a
+   retry would mint a duplicate transaction. *)
 type idempotency_claim = { key : string; payload_digest : string }
 type idempotency_entry = { cached_ok : assert_ok; claimed_digest : string }
 
@@ -66,12 +65,12 @@ type t = {
   (* entity -> set of attributes ever asserted for it. Maintained by
      [apply_transaction] so entity_attributes/find_entities are a
      per-entity lookup / one pass over distinct entities, not a fold
-     over the whole fact table per call (task #13: find_entities was
-     O(n^2) via List.mem dedup -- a measured 3.2s at 20k entities). *)
+     over the whole fact table per call (an O(n^2) List.mem-dedup fold
+     there measured 3.2s at 20k entities). *)
   entity_index : (string, (string, unit) Hashtbl.t) Hashtbl.t;
   (* Highest commit timestamp ever applied; commit clamps against it so
      a wall-clock step back can never mint a transaction that time-
-     travel queries would order into the future (task #43). *)
+     travel queries would order into the future. *)
   mutable last_ts : float;
 }
 
@@ -81,33 +80,33 @@ type t = {
    measured 1MB source_text with a 500KB quote pinned the serial server
    for ~9s per request, with no audit trace. These caps bound the scan
    before it runs. They live here, at validation, so every caller gets
-   them -- not in the MCP decode layer. *)
+   them, not in the MCP decode layer. *)
 let max_source_text_bytes = 64 * 1024
 let max_quote_bytes = 8 * 1024
 
-(* Unbounded-growth bounds (task #51). The key cap keeps a single key
-   from being a storage vector (keys live in every keyed log line and
-   in memory forever); the table cap is a simple refusal rather than an
-   LRU because eviction would silently break the idempotency promise
-   for the evicted key (a retry would re-commit), and 100k keyed
-   transactions is far past any current workload -- when it's hit, the
+(* Unbounded-growth bounds. The key cap keeps a single key from being
+   a storage vector (keys live in every keyed log line and in memory
+   forever); the table cap is a simple refusal rather than an LRU
+   because eviction would silently break the idempotency promise for
+   the evicted key (a retry would re-commit), and 100k keyed
+   transactions is far past any current workload; when it's hit, the
    operator needs to know, not have keys quietly forgotten. *)
 let max_idempotency_key_bytes = 256
 let max_idempotency_entries = 100_000
 
 (* Server-side response caps applied when the caller omits
-   max_attributes/max_entries (task #51): an omitted cap used to mean
-   "unbounded", which is the exact FR-009 shape the per-request caps
-   exist to prevent. truncated:true applies as if the caller had sent
+   max_attributes/max_entries: an omitted cap means these defaults,
+   never "unbounded". truncated:true applies as if the caller had sent
    the value. *)
 let default_max_attributes = 1000
 let default_max_entries = 1000
 
-(* Allocation-free scan. The previous version did [String.sub haystack
-   i nlen = needle] at every position: a full needle-sized copy per
-   step, which is what made the DoS above cost ~9s in pure copying even
-   though the first byte never matched. Plain O(n*m) compares with zero
-   allocation; with the caps above the worst case is bounded.
+(* Allocation-free scan: plain O(n*m) compares with zero allocation,
+   so with the caps above the worst case is bounded. Nothing may
+   allocate in the loop: a per-position needle-sized copy
+   ([String.sub haystack i nlen = needle] at every offset) is what
+   made the quote-scan DoS above cost ~9s in pure copying even when
+   the first byte never matched.
    [unsafe_get] is in-bounds by construction: i <= hlen - nlen and
    j < nlen, so i + j < hlen. *)
 let contains_substring ~needle haystack =
@@ -127,15 +126,15 @@ let contains_substring ~needle haystack =
     !found
   end
 
-(* Numeric quote linkage (#60): plain substring matching let quote
+(* Numeric quote linkage: plain substring matching would let quote
    "13.57" support the value 3.5 (a digit-infix hit at offset 1) and
-   was asymmetric across decimal spellings ("3.5" matched a quote
-   saying "3.50", but "3.50" never matched a quote saying "3.5"). A
+   is asymmetric across decimal spellings ("3.5" matches a quote
+   saying "3.50", but "3.50" never matches a quote saying "3.5"). A
    number is supported only by a STANDALONE numeric token of the quote
    that is decimal-EQUAL to it. A token is a maximal digit run
    (optional leading '-', one '.' only between digits), and it does not
    count when glued to a letter, another digit, or a decimal point on
-   either side -- so "3.5 ft" and "3.50 ft" both support 3.5, while
+   either side: "3.5 ft" and "3.50 ft" both support 3.5, while
    "13.57" and "a3.5b" do not. One mechanism closes both the infix
    hole and the spelling asymmetry: tokens are parsed with
    [Core.decimal_of_string] and compared with [Core.decimal_compare].
@@ -196,8 +195,9 @@ let value_of_json (j : Yojson.Safe.t) : Core.value option =
       | _ -> None)
   | _ -> None
 
-(* [quote] is appended only when present -- absent on an old line means
-   "no quote recorded", so pre-#56 logs replay unchanged. *)
+(* [quote] is appended only when present: absent on an old line means
+   "no quote recorded", so logs written before quote persistence replay
+   unchanged. *)
 let fact_row_to_json ((entity, attribute, row) : string * string * fact_row) : Yojson.Safe.t =
   `Assoc
     ([
@@ -211,12 +211,15 @@ let fact_row_to_json ((entity, attribute, row) : string * string * fact_row) : Y
     @ match row.quote with Some q -> [ ("quote", `String q) ] | None -> [])
 
 (* idempotency_key/payload_digest are appended only when the commit
-   carried a key -- absent fields on an old line simply mean "no key",
+   carried a key: absent fields on an old line simply mean "no key",
    so logs written before this field existed replay unchanged. *)
 let transaction_line_to_json ~(idempotency : idempotency_claim option)
     ((tx_id, tx, rows) : int * transaction_row * (string * string * fact_row) list) : Yojson.Safe.t =
   `Assoc
     ([
+       (* tx_id is the on-disk field name; never rename it to track the
+          public API's transaction_id. Replay compatibility depends on
+          it. *)
        ("tx_id", `Int tx_id);
        ("timestamp", `Float tx.timestamp);
        ("caller_identity", `String tx.caller_identity);
@@ -228,7 +231,7 @@ let transaction_line_to_json ~(idempotency : idempotency_claim option)
     | Some c -> [ ("idempotency_key", `String c.key); ("payload_digest", `String c.payload_digest) ]
     | None -> [])
 
-(* Insert a committed transaction's rows into the in-memory tables --
+(* Insert a committed transaction's rows into the in-memory tables,
    used both for a fresh commit and for replaying the log at [open_];
    never re-validates (replay trusts what was already committed). *)
 let apply_transaction (t : t) (tx_id : int) (tx : transaction_row) (rows : (string * string * fact_row) list) : unit =
@@ -326,7 +329,7 @@ let parse_and_apply_line (t : t) (line : string) : unit =
           in
           (* Both of these are FATAL (plain failwith, not Corrupt_line):
              the line itself parsed fine, so replay_log's torn-tail
-             tolerance must not truncate it -- that would silently drop
+             tolerance must not truncate it; that would silently drop
              acknowledged data. A duplicate tx_id means two committed
              transactions claim the same identity; a timestamp running
              backwards means the log was written under a stepping clock
@@ -360,12 +363,12 @@ let parse_and_apply_line (t : t) (line : string) : unit =
   | _ -> corrupt "transaction line must be a JSON object"
 
 (* A line that fails to parse, or parses but doesn't match the committed-
-   transaction shape, is corrupt durable state -- crash with a specific,
+   transaction shape, is corrupt durable state: crash with a specific,
    actionable message (line number + what was wrong), never silently
    skip it and lose the facts it recorded. ONE exception, by position:
    a corrupt FINAL line is what an interrupted append (crash mid-write,
    ENOSPC) leaves behind, and that transaction was never acknowledged
-   to its caller -- so it is truncated away with a stderr report
+   to its caller, so it is truncated away with a stderr report
    instead of bricking every restart until someone hand-edits the log.
    A corrupt line anywhere BEFORE the end is real corruption of acked
    data and stays fatal. *)
@@ -419,24 +422,24 @@ let open_ ~(log_path : string) (cfg : config) : t =
   List.iter (fun (id, pc) -> Hashtbl.replace t.channels id pc) cfg.caller_channels;
   (* Lock BEFORE replay, never after: replay_log can truncate a
      torn-looking final line, and against a log another process owns
-     that "torn" line may be a commit in flight -- truncating it would
+     that "torn" line may be a commit in flight; truncating it would
      amputate a transaction the owner is about to fsync and acknowledge.
      Holding the exclusive lock first means the read-modify path can
      only ever run on a log no other process is writing. The lock also
      keeps two live processes from replaying the same transactions and
      appending interleaved, unordered tx_ids. *)
-  (* No-symlink open + 0o600 (task #49): the log carries every committed
-     fact, so a symlink planted at the configured path (which would
-     redirect appends to an attacker-chosen file) is refused, and a
-     fresh log is created owner-only. Relative paths stay legal -- where
-     the log lives is the operator's choice; only the symlink
+  (* No-symlink open + 0o600: the log carries every committed fact, so
+     a symlink planted at the configured path (which would redirect
+     appends to an attacker-chosen file) is refused, and a fresh log is
+     created owner-only. Relative paths stay legal, since where the log
+     lives is the operator's choice; only the symlink
      indirection is refused. OCaml's Unix doesn't expose O_NOFOLLOW, so
      this is the standard equivalent: refuse if the path is a symlink,
      open, then verify the opened fd IS the inode the path names
      non-symlinkedly (closing the lstat->open race; once we hold the fd,
      a later symlink swap cannot redirect it). *)
   let symlink_failure () =
-    failwith (Printf.sprintf "%s is a symlink; factlog refuses to follow symlinks for its log -- point log_path at the real file" log_path)
+    failwith (Printf.sprintf "%s is a symlink; factlog refuses to follow symlinks for its log; point log_path at the real file" log_path)
   in
   (match Unix.lstat log_path with
   | { Unix.st_kind = Unix.S_LNK; _ } -> symlink_failure ()
@@ -471,7 +474,7 @@ let open_ ~(log_path : string) (cfg : config) : t =
   t
 
 (* Releases the log channel (and with it the lockf lock). Durability
-   never depends on this -- every commit already fsyncs -- so a failing
+   never depends on this (every commit already fsyncs), so a failing
    flush here (e.g. the fd died after the last commit) is not an error
    worth raising; hence [close_out_noerr]. Needed by embedders that
    reopen the same log in-process (tests, graceful restart); process
@@ -495,7 +498,7 @@ type length_violation = { limit_bytes : int; length_bytes : int }
 type assert_error =
   | Missing_entity
   | Missing_attribute
-  | Empty_string_value (* Str "" is never a valid fact value, whatever the attribute kind (#64b) *)
+  | Empty_string_value (* Str "" is never a valid fact value, whatever the attribute kind *)
   | Unknown_attribute of { allowed_attributes : string list }
   | Value_kind_mismatch of { expected_value_kind : value_kind }
   | Enum_value_not_allowed of { given : string; allowed_values : string list } (* right kind, value outside the closed set *)
@@ -504,11 +507,11 @@ type assert_error =
   | Value_not_supported_by_quote of { declared : Core.provenance_class; effective : Core.provenance_class }
   | Quote_too_long of length_violation (* DoS cap, see max_quote_bytes *)
   | Valid_until_not_after_asof of { asof : float; valid_until : float } (* an empty-or-inverted validity window is a caller bug *)
-  | Duplicate_in_batch of { other_index : int } (* this batch already names the same (entity, attribute) at other_index (#63) *)
+  | Duplicate_in_batch of { other_index : int } (* this batch already names the same (entity, attribute) at other_index *)
 
 (* A validated-but-not-yet-committed fact. [pf_asof] stays an option
    all the way to [commit] rather than being pre-resolved to a sentinel
-   float here -- 0.0 is a legitimate Unix-epoch [asof] a caller could
+   float here: 0.0 is a legitimate Unix-epoch [asof] a caller could
    genuinely send, so collapsing "unset" into 0.0 would silently
    overwrite that caller's real value with [now] at commit time. *)
 type pending_fact = {
@@ -526,8 +529,8 @@ let allowed_attributes (t : t) : string list = Hashtbl.fold (fun k _ acc -> k ::
    is [Enum_value_not_allowed] (carrying the set, so the error is
    repairable), never a kind mismatch. An Enum_kind entry with no
    allowed_values violates the config invariant (mli: required iff
-   Enum_kind) -- bin/mcp's loader rejects that config at startup, so
-   here it stays the old conservative kind mismatch rather than a
+   Enum_kind): bin/mcp's loader rejects that config at startup, so
+   here it degrades to a conservative kind mismatch rather than a
    crash. *)
 let check_value_kind (entry : attribute_schema_entry) (v : Core.value) : (unit, assert_error) result =
   match (entry.value_kind, v) with
@@ -540,19 +543,19 @@ let check_value_kind (entry : attribute_schema_entry) (v : Core.value) : (unit, 
   | _ -> Error (Value_kind_mismatch { expected_value_kind = entry.value_kind })
 
 (* The MCP wire has no exact-decimal carrier: JSON floats are rejected
-   outright (ADR-0022 -- binary float is lossy), so a fractional number
+   outright (ADR-0022: binary float is lossy), so a fractional number
    can only arrive as a decimal string. Schema-aware coercion closes the
    loop: against a Num_kind attribute, a Str that parses as an exact
    decimal IS the number, and the coerced [Num] is what gets stored, so
    provenance/history/read-back stay typed consistently. Against any
-   other kind a Str stays a Str -- no magic. *)
+   other kind a Str stays a Str; no magic. *)
 let coerce_to_kind (entry : attribute_schema_entry) (v : Core.value) : Core.value =
   match (entry.value_kind, v) with
   | Num_kind, Core.Str s -> ( match Core.decimal_of_string s with Some d -> Core.Num d | None -> v)
   | _ -> v
 
 (* Validate one input against schema/channel/source-span rules, WITHOUT
-   committing anything -- the caller (assert_fact/assert_facts) decides
+   committing anything; the caller (assert_fact/assert_facts) decides
    when/whether to commit, which is what makes batch atomicity possible:
    every input in a batch is validated before any of them is written. *)
 let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : string option) (input : assert_input) :
@@ -560,7 +563,7 @@ let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : s
   if input.entity = "" then Error Missing_entity
   else if input.attribute = "" then Error Missing_attribute
   (* Before kind checks and coercion, for every attribute kind: an empty
-     string is never a valid value (#64b). Letting it through on a Str/
+     string is never a valid value. Letting it through on a Str/
      Enum attribute stored a row [Core.ground] rejects, so the read
      bridge could only ever stop-work on it (Gap_ungroundable). *)
   else if input.value = Core.Str "" then Error Empty_string_value
@@ -575,7 +578,7 @@ let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : s
     (* Window sanity applies only when BOTH ends were given: valid_until
        against a defaulted asof would reject legitimate "valid until
        tomorrow" calls depending on commit-time jitter. asof itself may
-       be in the past OR future -- backdating/forward-dating a fact's
+       be in the past OR future: backdating/forward-dating a fact's
        effective time is legitimate; the audit timestamp stays honest. *)
     match (input.asof, input.valid_until) with
     | Some asof, Some valid_until when valid_until <= asof -> Error (Valid_until_not_after_asof { asof; valid_until })
@@ -605,9 +608,9 @@ let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : s
                         let supported =
                           match (entry.value_kind, value) with
                           | Num_kind, Core.Num d -> quote_supports_number d quote
-                          (* Bool/Enum keep plain substring (#60's boundary rule is
-                             numeric-only); Num_kind with a non-Num value is
-                             unreachable after check_value_kind. *)
+                          (* Bool/Enum keep plain substring (the standalone-token
+                             boundary rule is numeric-only); Num_kind with a non-Num
+                             value is unreachable after check_value_kind. *)
                           | _ -> contains_substring ~needle:(Core.string_of_value value) quote
                         in
                         if supported then Ok ()
@@ -618,11 +621,11 @@ let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : s
               { pf_value = value; pf_provenance_class = effective; pf_asof = input.asof; pf_valid_until = input.valid_until; pf_quote = input.quote })
             source_span_ok)))
 
-(* One row per (entity, attribute) per transaction (#63). A batch naming
+(* One row per (entity, attribute) per transaction. A batch naming
    the same key twice is rejected whole at validation: with DISTINCT
    values it would commit a conflict the read bridge can only stop-work
    on (Gap_conflicting), and with IDENTICAL values it would record two
-   rows for one assertion -- a caller bug (double extraction) either
+   rows for one assertion; a caller bug (double extraction) either
    way, so the key alone decides and no value comparison is needed. The
    error lands on the LATER entry and carries the earlier index, so both
    indices are named. Keys with an empty entity/attribute are skipped:
@@ -647,8 +650,8 @@ let duplicate_errors (inputs : assert_input list) : (int * assert_error) list =
    the facts exactly as sent (pre-coercion, pre-asof-defaulting) plus
    the shared source_text. A byte-identical retry matches; anything
    else under the same key is [`Idempotency_key_reuse]. Digest (MD5)
-   is a fingerprint for caller-bug detection, not a security boundary
-   -- the alternative (storing the full raw payload in every log line)
+   is a fingerprint for caller-bug detection, not a security boundary;
+   the alternative (storing the full raw payload in every log line)
    would bloat the log for no honesty gain. *)
 let payload_digest ~(source_text : string option) (inputs : assert_input list) : string =
   let input_json (i : assert_input) : Yojson.Safe.t =
@@ -676,16 +679,16 @@ let payload_digest ~(source_text : string option) (inputs : assert_input list) :
    in-memory tables. The write is result-typed because ENOSPC/EIO is an
    operational outcome, not a programming error: on failure memory
    still exactly matches the durable log and the caller gets [Error].
-   (The old order applied to memory first, so a disk failure raised out
-   of the result-typed API with memory and disk diverged.) A torn
+   (Applying to memory first would let a disk failure leave memory and
+   the durable log diverged.) A torn
    partial line this write may leave behind is exactly what
    [replay_log]'s final-line tolerance cleans up on the next open. *)
 let commit (t : t) ~(caller_identity : string) ~(now : float) ~(source_text : string option)
     ~(idempotency : idempotency_claim option) (validated : (string * string * pending_fact) list) : (assert_ok, string) result =
   let tx_id = t.next_tx_id in
-  (* Monotonic commit timestamps (task #43): gettimeofday can step
+  (* Monotonic commit timestamps: gettimeofday can step
      backwards (NTP, operator), and get_as_of(time) picks the highest
-     tx with timestamp <= time -- a backdated commit would be ordered
+     tx with timestamp <= time; a backdated commit would be ordered
      into the future of its predecessors, making time-travel answers
      include transactions that hadn't happened "yet". Clamp to strictly
      after the last applied timestamp; replay validates the same
@@ -712,7 +715,7 @@ let commit (t : t) ~(caller_identity : string) ~(now : float) ~(source_text : st
     output_string t.log_oc line;
     output_char t.log_oc '\n';
     flush t.log_oc;
-    (* [flush] only moves the OCaml buffer into the OS page cache -- a
+    (* [flush] only moves the OCaml buffer into the OS page cache; a
        committed transaction is reported to the caller as durable, so it
        must actually survive a crash/power loss before this returns. *)
     Unix.fsync (Unix.descr_of_out_channel t.log_oc)
@@ -763,7 +766,7 @@ let assert_facts (t : t) ~(caller_identity : string) ~(idempotency_key : string 
            would silently break the idempotency promise for whichever
            key it evicted (that key's retry would re-commit), so the
            honest simple bound is to refuse and tell the operator.
-           Replayed keys are exempt -- they are already-committed
+           Replayed keys are exempt: they are already-committed
            history, not growth. *)
         | None when claim <> None && Hashtbl.length t.idempotency >= max_idempotency_entries -> Error `Idempotency_table_full
         | None -> (
@@ -868,10 +871,10 @@ let state_at (t : t) ~(entity : string) ~(attributes : string list option) ~(max
     attributes = capped;
     as_of_transaction = max_tx;
     truncated = total > max_attributes;
-    (* Bounded by max_tx, never whole-store existence (task #52): a
+    (* Bounded by max_tx, never whole-store existence: a
        time-travel view must not leak that the entity exists NOW when it
        had no facts yet at the requested point. Checked across ALL the
-       entity's attributes, not just a caller-filtered subset -- the
+       entity's attributes, not just a caller-filtered subset: the
        field answers "did this entity exist then", not "did your filter
        match". *)
     facts_found = List.exists (fun a -> latest_at_or_before t entity a max_tx <> None) (entity_attributes t entity);
@@ -884,7 +887,7 @@ let get_current (t : t) ~(entity : string) ~(attributes : string list option) ~(
 (* The two out-of-range cases are distinct errors because their repairs
    differ: a too-high transaction_id needs a smaller id (the message can
    even name the latest), while a future as_of_time is a conceptual
-   mistake -- time travel only looks backward from now. *)
+   mistake: time travel only looks backward from now. *)
 type as_of_error = [ `Both_or_neither_time_and_transaction | `Transaction_out_of_range | `Time_in_future ]
 
 let get_as_of (t : t) ~(entity : string) ~(transaction_id : int option) ~(as_of_time : float option) ~(now : float) :
@@ -948,13 +951,13 @@ let get_history (t : t) ~(entity : string) ~(attribute : string option) ~(max_en
   if total > max_entries then (List.filteri (fun i _ -> i < max_entries) entries, true) else (entries, false)
 
 (* [p_provenance_class] rides along so read surfaces can tell whether a
-   neighboring value is trusted text -- a supersedes/superseded_by value
+   neighboring value is trusted text; a supersedes/superseded_by value
    without its class would be an unlabeled caller string. *)
 type provenance_fact = { p_value : Core.value; p_transaction_id : int; p_provenance_class : Core.provenance_class }
 
 (* [provenance_view] (not plain [provenance]): the query-view record
-   get_provenance returns, sibling of [fact_view] -- the bare name
-   collided with Core.provenance, the per-fact provenance TERM. *)
+   get_provenance returns, sibling of [fact_view]; the bare name
+   would collide with Core.provenance, the per-fact provenance TERM. *)
 type provenance_view = {
   caller_identity : string;
   timestamp : float;
@@ -962,7 +965,7 @@ type provenance_view = {
   provenance_class : Core.provenance_class;
   asof : float;
   valid_until : float option;
-  quote : string option; (* the span that justified an llm_extracted value (task #56); None on pre-persistence facts *)
+  quote : string option; (* the span that justified an llm_extracted value; None on pre-persistence facts *)
   source_text : string option; (* the transaction's shared observation text *)
   supersedes : provenance_fact option;
   superseded_by : provenance_fact option;
@@ -1007,7 +1010,7 @@ let get_provenance (t : t) ~(entity : string) ~(attribute : string) ~(transactio
               superseded_by;
             })
 
-(* Values match by meaning, not representation (task #14): "100" and
+(* Values match by meaning, not representation: "100" and
    "100.00" are the same number, and structural (=) on the decimal
    representation says otherwise. Non-Num pairs keep structural
    equality; cross-kind pairs never match. *)
@@ -1019,7 +1022,7 @@ let find_entities (t : t) ~(entity_prefix : string option) ~(attribute : string 
   let matches_prefix e = match entity_prefix with Some p -> String.length e >= String.length p && String.sub e 0 (String.length p) = p | None -> true in
   (* The wire can only carry a fractional number as a decimal string, so
      coerce the wanted value to the filtered attribute's declared kind
-     exactly as assert does -- otherwise Str "3.5" could never match the
+     exactly as assert does; otherwise Str "3.5" could never match the
      Num the store coerced at assert time. *)
   let attribute_value =
     match (attribute, attribute_value) with
@@ -1036,7 +1039,7 @@ let find_entities (t : t) ~(entity_prefix : string option) ~(attribute : string 
         | Some v -> ( match attribute_value with None -> true | Some want -> value_equal v want))
   in
   (* One pass over the entity index: keys are already distinct, so no
-     dedup at all (the old whole-fact-table fold deduped via List.mem --
+     dedup at all (a whole-fact-table fold deduping via List.mem is
      O(n^2), a measured 3.2s at 20k entities). No early exit: results
      are the lexicographically-first max_results, and a hash fold's
      order is arbitrary, so every match must be seen before sorting. *)
@@ -1073,15 +1076,15 @@ let describe_schema (t : t) ~(attribute : string option) ~(caller_identity : str
   in
   (List.sort (fun a b -> compare a.sv_attribute b.sv_attribute) entries, t.schema_version, Hashtbl.find_opt t.channels caller_identity)
 
-(* --- read-side grounding bridge (task #25) ---------------------------
+(* --- read-side grounding bridge --------------------------------------
 
    The store's validation (ceilings, spans, kinds) runs at assert time
-   on fact_rows; Decide's gate runs on Core.current_fact. Until this
-   function existed nothing connected them -- bin/decide grounded
-   caller-supplied JSON with caller-DECLARED provenance, so the
-   carefully stored effective class never flowed into a verdict. Here
-   the committed row -- its EFFECTIVE provenance class, the committing
-   caller, and the commit timestamp -- is re-presented through
+   on fact_rows; Decide's gate runs on Core.current_fact. This function
+   is the only connection between them: without it a decide surface
+   would ground caller-supplied JSON with caller-DECLARED provenance,
+   and the carefully stored effective class would never flow into a
+   verdict. Here the committed row (its EFFECTIVE provenance class, the
+   committing caller, and the commit timestamp) is re-presented through
    Core.ground/Core.is_current, so the evidence Decide sees is typed,
    currency-checked at [at], and carries the provenance the STORE
    recorded, never what a read-time caller declares. Plain [ground] is
@@ -1107,9 +1110,9 @@ let latest_transaction_id (t : t) : int = t.next_tx_id - 1
 let evidence_for ?as_of_transaction (t : t) ~(entity : string) ~(attribute : string) ~(at : float) :
     (cited_fact list, gap) result =
   (* [as_of_transaction] pins the evidence to the store state as of that
-     transaction -- the same max_tx bound get_as_of/state_at use -- so a
-     verdict can be re-derived against the exact state that produced it
-     (task #65). Default is head: today's behavior unchanged. Range
+     transaction (the same max_tx bound get_as_of/state_at use), so a
+     verdict can be re-derived against the exact state that produced
+     it. Default is head. Range
      validation (a pin beyond head) is the caller's job, mirroring
      get_as_of; an over-head pin here just behaves like head. *)
   let max_tx = Option.value as_of_transaction ~default:(t.next_tx_id - 1) in
@@ -1117,10 +1120,10 @@ let evidence_for ?as_of_transaction (t : t) ~(entity : string) ~(attribute : str
   | None -> Error Gap_absent
   | Some (tx_id, row) -> (
       (* Conflict = 2+ distinct values committed for this key by the
-         WINNING transaction. DEFENSIVE since #63: assert_facts now
-         rejects a batch naming one key twice, so this arm is reachable
-         only from rows replayed out of a log written before that rule.
-         Filter by tx_id, never by position -- within a transaction the
+         WINNING transaction. DEFENSIVE: assert_facts rejects a batch
+         naming one key twice, so this arm is reachable only from rows
+         replayed out of a log written before that rule.
+         Filter by tx_id, never by position: within a transaction the
          prepend order is reversed, so position means nothing. *)
       let winning_rows =
         match Hashtbl.find_opt t.facts (entity, attribute) with
@@ -1146,8 +1149,8 @@ let evidence_for ?as_of_transaction (t : t) ~(entity : string) ~(attribute : str
           let validity = Core.{ asof = row.asof; valid_until = row.valid_until } in
           match Core.ground (Core.raw ~entity ~attribute ~value:(Some row.value)) provenance validity with
           | Error (Core.Missing_field f) ->
-              (* DEFENSIVE since #64b: an empty Str -- the one stored
-                 shape [ground] rejects -- is now refused at assert
+              (* DEFENSIVE: an empty Str (the one stored shape
+                 [ground] rejects) is refused at assert
                  (Empty_string_value), so this arm is reachable only
                  from rows replayed out of a log written before that
                  rule. Treated as stuck-pending-review: the assembly

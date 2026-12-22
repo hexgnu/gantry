@@ -1,6 +1,6 @@
 ; (wrapped false): decide.ml's module name (Decide) matches the library
 ; name, which makes dune treat it as a "facade" everything else in the
-; library must sit behind -- solve.ml referencing Decide.requirement
+; library must sit behind; solve.ml referencing Decide.requirement
 ; (the ordinary direction: a new sibling module using the library's
 ; existing public types) then reads to dune as a cycle. Unwrapping drops
 ; the auto-generated facade so Solve/Decide are two ordinary peer

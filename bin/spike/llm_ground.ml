@@ -1,7 +1,7 @@
 (* The corpus callosum, live: right-brain (local LLM) output must pass
    through the left-brain gate (Core.ground + a known-attribute check)
-   before it's trusted. Reads the LLM's raw response from stdin --
-   including its formatting mistakes -- and does NOT silently clean it
+   before it's trusted. Reads the LLM's raw response from stdin,
+   including its formatting mistakes, and does NOT silently clean it
    up. A markdown-wrapped or unrecognized-attribute response is a
    decoding failure, routed to review per ADR-0014, not patched. *)
 

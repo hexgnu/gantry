@@ -1,9 +1,9 @@
-Spec 003 FR-005 / US1-AC3 stop-work regression: a fact that fails
+Stop-work regression: a fact that fails
 grounding and is relevant to the requirement's (entity, attribute) MUST
-force cannot_evaluate -- never a compliant verdict computed from the
-facts that happened to survive. The exact exploit that used to return
-"compliant" (one grounded 6.0ft reading, one ungroundable reading for
-the same entity/attribute):
+force cannot_evaluate, never a compliant verdict computed from the
+facts that happened to survive. The exact exploit shape this pins (one
+grounded 6.0ft reading, one ungroundable reading for the same
+entity/attribute) must stop-work:
 
   $ echo '{"rule_set_version":"v1","evaluated_at":1000.0,"requirement":{"kind":"min_clearance","clause":"c","entity":"j1","measured_attribute":"m","min_feet":"5.0"},"evidence":[{"entity":"j1","attribute":"m","value":"6.0","value_kind":"num","asserted_by":"t","provenance_class":"measured","asof":1000.0},{"entity":"j1","attribute":"m","value":"","value_kind":"num","asserted_by":"t","provenance_class":"measured","asof":1000.0}]}' | ./main.exe
   {"verdict":"cannot_evaluate","clause":"c","reason":"fact (j1, m) failed grounding (\"\" is not a valid decimal) and is pending human review; stop-work default: cannot evaluate until review resolves","rule_set_version":"v1","evaluated_at":1000.0,"dropped_facts":[{"entity":"j1","attribute":"m","reason":"\"\" is not a valid decimal"}]}

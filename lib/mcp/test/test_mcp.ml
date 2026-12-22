@@ -1,10 +1,10 @@
 (* Decode-layer golden tests: raw request JSON straight into
    [Mcp.handle], asserting on the exact wire response. Pins the
-   fail-closed contract -- a present-but-wrong-typed field is an error
-   naming the field and expected shape, never a silent None/default --
-   and the enum_value_not_allowed error family. (Seeds task #54's
-   golden-test direction: these are request/response pairs over the
-   real handler, minus only the stdin/stdout loop.) *)
+   fail-closed contract (a present-but-wrong-typed field is an error
+   naming the field and expected shape, never a silent None/default)
+   and the enum_value_not_allowed error family. These are
+   request/response pairs over the real handler, minus only the
+   stdin/stdout loop. *)
 
 let test_config : Factlog.config =
   Factlog.
@@ -23,9 +23,9 @@ let fresh_store () : Factlog.t =
   Sys.remove log_path;
   Factlog.open_ ~log_path test_config
 
-(* A store replayed from pre-written log lines: since #63/#64b made
-   same-key duplicates and empty strings unreachable through the wire,
-   this is how their read-side handling stays pinned end to end. *)
+(* A store replayed from pre-written log lines: same-key duplicates and
+   empty strings are unreachable through the wire, so this is how their
+   read-side handling stays pinned end to end. *)
 let seeded_store (lines : string list) : Factlog.t =
   let log_path = Filename.temp_file "mcp_test_seeded" ".jsonl" in
   let oc = open_out_bin log_path in
@@ -36,7 +36,7 @@ let seeded_store (lines : string list) : Factlog.t =
 let now = 2000000000.0
 let handle (store : Factlog.t) (request : string) : Yojson.Safe.t = Mcp.handle store now (Yojson.Safe.from_string request)
 
-let check name cond = if not cond then failwith (Printf.sprintf "check failed: %s" name)
+open Testkit
 
 let member k (j : Yojson.Safe.t) : Yojson.Safe.t =
   match j with
@@ -46,7 +46,7 @@ let member k (j : Yojson.Safe.t) : Yojson.Safe.t =
 let is_ok (j : Yojson.Safe.t) : bool = member "ok" j = `Bool true
 
 (* Every rejection must be ok:false AND carry a message that names the
-   offending field -- an error the caller can act on, not a bare code. *)
+   offending field: an error the caller can act on, not a bare code. *)
 let check_error name (response : Yojson.Safe.t) ~(message_contains : string) =
   check (name ^ ": ok must be false") (not (is_ok response));
   match member "message" (member "error" response) with
@@ -65,8 +65,10 @@ let assert_amount_with ~(extra : string) : string =
 
 let () =
   let store = fresh_store () in
-  (* ISO-8601 asof: the old contract's form. Was silently dropped and
-     backdated to now; must be the explicit epoch-seconds correction. *)
+  (* ISO-8601 asof (the form a caller reading a stale contract sends)
+     must be the explicit
+     epoch-seconds correction, never silently dropped and backdated to
+     now. *)
   check_error "ISO asof"
     (handle store (assert_amount_with ~extra:{|,"asof":"2026-01-01T00:00:00Z"|}))
     ~message_contains:"timestamps are Unix epoch seconds (JSON number); got a string";
@@ -76,7 +78,7 @@ let () =
   check_error "boolean asof"
     (handle store (assert_amount_with ~extra:{|,"asof":true|}))
     ~message_contains:"Unix epoch seconds (JSON number)";
-  (* Numeric idempotency_key: was silently ignored (retry dedup lost). *)
+  (* A numeric idempotency_key is an error; ignoring it loses retry dedup. *)
   check_error "idempotency_key:123"
     (handle store (assert_amount_with ~extra:{|,"idempotency_key":123|}))
     ~message_contains:"idempotency_key must be a JSON string";
@@ -94,12 +96,12 @@ let () =
   let state = handle store {|{"tool":"get_current","params":{"entity":"e"}}|} in
   check "numeric asof stored, not defaulted to now"
     (member "asof" (member "amount" (member "attributes" (member "result" state))) = `Float 1000.0);
-  (* max_attributes:5.0 -- was silently uncapped. *)
+  (* max_attributes:5.0 must error, never run silently uncapped. *)
   check_error "max_attributes:5.0"
     (handle store {|{"tool":"get_current","params":{"entity":"e","max_attributes":5.0}}|})
     ~message_contains:"max_attributes must be a JSON integer";
-  (* Non-string entry in get_current's attributes filter -- was silently
-     filter_mapped away. *)
+  (* A non-string entry in get_current's attributes filter must error,
+     never be silently filter_mapped away. *)
   check_error "attributes entry 123"
     (handle store {|{"tool":"get_current","params":{"entity":"e","attributes":["amount",123]}}|})
     ~message_contains:"every entry in attributes must be a JSON string";
@@ -141,10 +143,10 @@ let () =
   (* And the retry it prescribes actually works. *)
   check "enum: an allowed value is accepted" (is_ok (submit "pending"))
 
-(* --- batch_rejected amplification (task #48): O(schema + rejected),
-   never O(schema x rejected). With a 60-attribute schema and 40 rejected
-   facts the old shape repeated the full vocabulary 40 times (a measured
-   121x amplification at production schema sizes). *)
+(* --- batch_rejected amplification: O(schema + rejected), never
+   O(schema x rejected). With a 60-attribute schema and 40 rejected
+   facts, an inline-vocabulary shape repeats the full vocabulary 40
+   times (a measured 121x amplification at production schema sizes). *)
 
 let wide_store (n_attrs : int) : Factlog.t =
   let log_path = Filename.temp_file "mcp_test_wide" ".jsonl" in
@@ -177,15 +179,15 @@ let () =
   let store = wide_store 60 in
   let response_1 = Yojson.Safe.to_string (handle store (batch_of_unknowns 1)) in
   let response_40 = Yojson.Safe.to_string (handle store (batch_of_unknowns 40)) in
-  (* The vocabulary appears exactly once, at the envelope -- pick a real
+  (* The vocabulary appears exactly once, at the envelope: pick a real
      attribute name and count it across the whole serialized response. *)
   check "amplification: schema vocabulary appears exactly once in a 40-fact rejection" (count_occurrences ~needle:"attr_0042" response_40 = 1);
   check "amplification: and exactly once in a 1-fact rejection" (count_occurrences ~needle:"attr_0042" response_1 = 1);
   (* Size is O(schema + rejected count): growing the rejection 1 -> 40
      adds only per-fact-sized increments (entity/attribute echo + fixed
      error body), never another copy of the schema. 300 bytes/fact is a
-     generous fixed bound; 60 attributes alone are ~720 bytes, so the old
-     shape blows through this immediately. *)
+     generous fixed bound; 60 attributes alone are ~720 bytes, so an
+     inline-vocabulary shape blows through this immediately. *)
   check
     (Printf.sprintf "amplification: 40-fact response (%d bytes) grows from 1-fact (%d bytes) by O(count), not O(schema x count)"
        (String.length response_40) (String.length response_1))
@@ -210,7 +212,7 @@ let () =
   check "single unknown_attribute still carries allowed_attributes inline"
     (match member "allowed_attributes" (member "error" response) with `List l -> List.length l = 2 | _ -> false)
 
-(* --- negative caps are errors, not empty-but-truncated answers (task #52) --- *)
+(* --- negative caps are errors, not empty-but-truncated answers --- *)
 
 let () =
   let store = fresh_store () in
@@ -221,7 +223,7 @@ let () =
     (handle store {|{"tool":"get_history","params":{"entity":"e","max_entries":-5}}|})
     ~message_contains:"max_entries must be a non-negative integer"
 
-(* --- get_as_of out-of-range messages name the actual problem (task #28) --- *)
+(* --- get_as_of out-of-range messages name the actual problem --- *)
 
 let () =
   let store = fresh_store () in
@@ -232,7 +234,7 @@ let () =
     (handle store {|{"tool":"get_as_of","params":{"entity":"e","transaction_id":999}}|})
     ~message_contains:"transaction_id is beyond the log's latest committed transaction"
 
-(* --- validity window over the wire (task #52) --- *)
+(* --- validity window over the wire --- *)
 
 let () =
   let store = fresh_store () in
@@ -241,7 +243,7 @@ let () =
   check "inverted window: error tag" (member "error" err = `String "valid_until_not_after_asof");
   check "inverted window: both ends echoed" (member "asof" err = `Float 2000.0 && member "valid_until" err = `Float 1000.0)
 
-(* --- idempotency key cap over the wire (task #51) --- *)
+(* --- idempotency key cap over the wire --- *)
 
 let () =
   let store = fresh_store () in
@@ -251,7 +253,7 @@ let () =
   check "over-cap idempotency_key: error tag" (member "error" err = `String "idempotency_key_too_long");
   check "over-cap idempotency_key: limit named" (member "limit_bytes" err = `Int Factlog.max_idempotency_key_bytes)
 
-(* --- source span surfaces in get_provenance; untrusted marking (tasks #56, #36) --- *)
+(* --- source span surfaces in get_provenance; untrusted marking --- *)
 
 let () =
   let store = fresh_store () in
@@ -280,7 +282,7 @@ let () =
     (member "quote" prov_e = `Null && member "source_text" prov_e = `Null);
   check "get_provenance on a measured fact is not marked untrusted" (member "untrusted_content" prov_e = `Bool false)
 
-(* --- evaluate (task #18/#25): store-backed verdicts over the bridge --- *)
+(* --- evaluate: store-backed verdicts over the bridge --- *)
 
 let evaluate_req ?(entity = "e") ?(min_feet = "5.0") ?(extra = "") () : string =
   Printf.sprintf
@@ -344,7 +346,7 @@ let () =
   check "evaluate: historical evaluated_at sees the then-valid fact" (verdict_of r = "compliant");
 
   (* a forward-dated fact (asof after evaluated_at) is not yet evidence:
-     stop-work, with both times named (#64a) *)
+     stop-work, with both times named *)
   assert_num store ~entity:"job_soon" ~value:"6.0" ~extra:{|,"asof":2500000000|};
   let r = handle store (evaluate_req ~entity:"job_soon" ()) in
   check "evaluate: not-yet-effective is cannot_evaluate" (verdict_of r = "cannot_evaluate");
@@ -357,7 +359,7 @@ let () =
   check "evaluate: evaluated_at = asof sees the fact" (verdict_of r = "compliant");
 
   (* a batch naming the same (entity, attribute) twice is rejected at
-     validation (#63): nothing commits, the later entry names the earlier *)
+     validation: nothing commits, the later entry names the earlier *)
   let r =
     handle store
       {|{"tool":"assert_facts","params":{"caller_identity":"tester","facts":[{"entity":"job_dup","attribute":"amount","value":"9.0","provenance_class":"measured"},{"entity":"job_dup","attribute":"amount","value":"3.5","provenance_class":"measured"}]}}|}
@@ -379,7 +381,8 @@ let () =
     (member "facts_found" (member "result" (handle store {|{"tool":"get_current","params":{"entity":"job_dup"}}|})) = `Bool false);
 
   (* conflicting values in ONE committed transaction are only reachable
-     from a pre-#63 log; replayed, evaluate still stop-works on them *)
+     from a log written before duplicate-key batch validation; replayed,
+     evaluate still stop-works on them *)
   let seeded =
     seeded_store
       [
@@ -392,7 +395,7 @@ let () =
     (Factlog.contains_substring ~needle:"conflicting values" (reason_of r));
   Factlog.close seeded;
 
-  (* an empty string value is rejected at assert, truthfully (#64b) *)
+  (* an empty string value is rejected at assert, truthfully *)
   let r =
     handle store
       {|{"tool":"assert_fact","params":{"entity":"job_e","attribute":"status","value":"","caller_identity":"tester","provenance_class":"measured"}}|}
@@ -413,8 +416,8 @@ let () =
 
 (* The end-to-end ceiling test: an llm-capped channel declares "measured";
    the verdict's cited evidence must report the EFFECTIVE class the store
-   recorded (llm_extracted), never the declaration -- the whole point of
-   the bridge (#25). *)
+   recorded (llm_extracted), never the declaration. That is the whole
+   point of the bridge. *)
 let () =
   let log_path = Filename.temp_file "mcp_test_ceiling" ".jsonl" in
   Sys.remove log_path;
@@ -443,7 +446,7 @@ let () =
   | _ -> failwith "ceiling: expected exactly one cited_evidence entry");
   Factlog.close store
 
-(* --- evaluate transaction_id pin (task #65): verdict replay ----------
+(* --- evaluate transaction_id pin: verdict replay ---------------------
    The pin re-derives a verdict against the exact store state that
    produced it; evaluated_at stays the independent currency axis. Every
    response carries as_of_transaction (the tx actually read, head or
@@ -494,7 +497,7 @@ let () =
     ~message_contains:"transaction_id is beyond the log's latest committed transaction";
 
   (* pinned where the fact did not exist yet at that tx: absent, so
-     cannot_evaluate through the shared gate -- never a leaked future fact *)
+     cannot_evaluate through the shared gate, never a leaked future fact *)
   assert_num store ~entity:"job_late" ~value:"6.0" ~extra:""; (* commits as tx 3 *)
   let r = handle store (evaluate_req ~entity:"job_late" ~extra:{|,"transaction_id":2|} ()) in
   check "pin: fact absent at the pinned tx is cannot_evaluate" (verdict_of r = "cannot_evaluate");
@@ -503,7 +506,7 @@ let () =
   check "pin: absent-at-pin has no cited evidence"
     (match member "cited_evidence" (member "result" r) with `List [] -> true | _ -> false)
 
-(* --- get_history golden (T028 residue): cross-attribute ordering + truncation --- *)
+(* --- get_history golden: cross-attribute ordering + truncation --- *)
 
 let () =
   let store = fresh_store () in
@@ -533,7 +536,7 @@ let () =
   let filtered = handle store {|{"tool":"get_history","params":{"entity":"h","attribute":"amount"}}|} in
   check "history: attribute filter scopes the entries, newest first" (tx_ids (history_of filtered) = [ 3; 1 ])
 
-(* --- get_provenance supersedes chain golden (T028 residue) --- *)
+(* --- get_provenance supersedes chain golden --- *)
 
 let () =
   let store = fresh_store () in
@@ -566,7 +569,7 @@ let () =
     (handle store {|{"tool":"get_provenance","params":{"entity":"c","attribute":"amount","transaction_id":99}}|})
     ~message_contains:"no fact recorded"
 
-(* --- describe_schema golden (T028 residue): filter, version, ceilings --- *)
+(* --- describe_schema golden: filter, version, ceilings --- *)
 
 let () =
   let store = fresh_store () in
@@ -596,7 +599,7 @@ let () =
     = `String "llm_extracted");
   check_error "schema: missing caller_identity" (handle store {|{"tool":"describe_schema","params":{}}|}) ~message_contains:"caller_identity"
 
-(* --- find_entities over the wire (T028 residue): filter rules + decimal equality --- *)
+(* --- find_entities over the wire: filter rules + decimal equality --- *)
 
 let () =
   let store = fresh_store () in
@@ -614,7 +617,7 @@ let () =
     (member "entities" (member "result" (handle store {|{"tool":"find_entities","params":{"attribute":"amount","attribute_value":"3.50"}}|}))
     = `List [ `String "job_1" ])
 
-(* --- numeric quote linkage over the wire (#60) --- *)
+(* --- numeric quote linkage over the wire --- *)
 
 let () =
   let store = fresh_store () in
@@ -633,12 +636,12 @@ let () =
        (handle store
           {|{"tool":"assert_fact","params":{"entity":"q","attribute":"amount","value":"3.5","caller_identity":"tester","provenance_class":"llm_extracted","source_span":{"source_text":"clearance 3.50 ft at pole","quote":"clearance 3.50 ft"}}}|}))
 
-(* --- protocol fuzz (#54 residue), pure in-process: ~200 structured-random
+(* --- protocol fuzz, pure in-process: ~200 structured-random
    hostile envelopes into Mcp.handle. The invariant is the server's whole
    contract: whatever parseable JSON arrives (NUL bytes, invalid UTF-8,
    duplicate keys, deep nesting, wrong-typed everything), the response is
-   ONE well-formed envelope -- an Assoc with an "ok" boolean and an error
-   body when ok is false -- and never an exception. Truncated/unparseable
+   ONE well-formed envelope (an Assoc with an "ok" boolean and an error
+   body when ok is false), never an exception. Truncated/unparseable
    byte streams never reach Mcp.handle: bin/mcp's reader turns those into
    a decode_failure envelope before parsing, so the fuzz space here is
    every hostile shape that parses. Fixed seed: reproducible, not flaky. *)

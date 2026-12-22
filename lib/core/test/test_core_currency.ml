@@ -1,9 +1,9 @@
-(* Core.is_current boundary pins (#64a): the validity window is inclusive
-   on both ends -- asof = at is effective and valid_until = at is still
-   current -- and each failure side carries its own typed error with the
+(* Core.is_current boundary pins: the validity window is inclusive on
+   both ends (asof = at is effective and valid_until = at is still
+   current), and each failure side carries its own typed error with the
    boundary timestamp. *)
 
-let check name cond = if not cond then failwith (Printf.sprintf "check failed: %s" name)
+open Testkit
 
 let ground ~(asof : float) ~(valid_until : float option) : Core.grounded Core.term =
   let provenance = Core.{ asserted_by = "tester"; asserted_at = asof; provenance_class = Measured } in

@@ -1,6 +1,6 @@
 (test
  (name test_decide)
- (libraries core decide)
+ (libraries core decide testkit)
  (flags
   (:standard -warn-error +8)))
 
@@ -12,18 +12,18 @@
 
 (test
  (name test_gate)
- (libraries core decide)
+ (libraries core decide testkit)
  (flags
   (:standard -warn-error +8)))
 
 (test
  (name test_solve_soundness)
- (libraries core decide reasoning_backend unix)
+ (libraries core decide reasoning_backend unix testkit)
  (flags
   (:standard -warn-error +8)))
 
 (test
  (name test_solve_plan)
- (libraries core decide reasoning_backend unix)
+ (libraries core decide reasoning_backend unix testkit)
  (flags
   (:standard -warn-error +8)))

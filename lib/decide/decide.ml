@@ -1,28 +1,28 @@
 (* Minimal Decide stage (ADR-0017): requirement + grounded evidence ->
    verdict + cited reason. Generic clearance/evidence-presence example,
    structurally representative of a facility-inspection standard
-   (numeric clearance bound + required-evidence check) -- NOT any
+   (numeric clearance bound + required-evidence check), NOT any
    specific partner's confidential document content.
 
-   [evaluate] only accepts [Core.current_fact] values -- not
+   [evaluate] only accepts [Core.current_fact] values, not
    [Core.grounded Core.term] alone. [Core.current_fact] is abstract
    (core.mli), minted only by a successful [Core.is_current] call, and
    binds the fact to the timestamp it was checked at: a caller cannot
    pass an ungrounded or not-yet-currency-checked fact (compile error),
    cannot pair one fact's currency check with a different fact (there
-   is no pair anymore, finding #24), and cannot reuse a check minted
-   for one time at another -- [evaluate] rejects, as Cannot_evaluate,
+   is no pair value to forge), and cannot reuse a check minted
+   for one time at another: [evaluate] rejects, as Cannot_evaluate,
    any witness whose check-time is not this evaluation's [evaluated_at]
    (ADR-0018: a stale term that reaches Decide without a fresh check
    fails, it is never silently used). The
    requirement match is exhaustive (-warn-error +8, same discipline as
-   rule_check.ml): adding a new requirement kind without updating
+   bin/spike/rule_check.ml): adding a new requirement kind without updating
    evaluate fails to compile. [requirement_kind] (below) is the
    exhaustive-checked source of truth for the kind-string on the ENCODE
    direction (Solve.scope_of reads it instead of re-typing the literal);
    the decode direction (Wire.requirement_of_json's string -> variant
    dispatch) has no way to be compiler-checked for exhaustiveness
-   without codegen -- that's a real, named limit, not assumed solved. *)
+   without codegen. That's a real, named limit, not assumed solved. *)
 
 type requirement =
   | Min_clearance of { clause : string; entity : string; measured_attribute : string; min_feet : Core.decimal }
@@ -32,7 +32,7 @@ let requirement_kind = function
   | Min_clearance _ -> "min_clearance"
   | Required_evidence_present _ -> "required_evidence_present"
 
-(* One outcome per requirement, wrapped in one envelope -- not three
+(* One outcome per requirement, wrapped in one envelope, not three
    verdict constructors each repeating clause/rule_set_version/
    evaluated_at verbatim. *)
 type outcome =
@@ -40,7 +40,7 @@ type outcome =
   | Non_compliant of { reason : string }
   | Cannot_evaluate of { reason : string }
       (* Required grounded fact is simply absent, conflicting, or the
-         wrong shape -- not a violation, a gap in what's known. Distinct
+         wrong shape: not a violation, a gap in what's known. Distinct
          from Non_compliant: an unproven requirement isn't the same
          claim as a proven violation. *)
 
@@ -57,12 +57,12 @@ type lookup_failure =
   | Absent
   | Conflicting of Core.value list
 
-(* Entity- AND attribute-scoped: a prior revision matched on attribute
-   alone, so evidence asserted about an unrelated entity silently
-   satisfied a requirement it had nothing to do with. Two or more
+(* Entity- AND attribute-scoped: matching on attribute alone lets
+   evidence asserted about an unrelated entity silently satisfy a
+   requirement it has nothing to do with. Two or more
    distinct values for the same (entity, attribute) is ambiguous input,
-   not "first one wins" -- the fact log's own supersession semantics
-   (spec 001) are what should have already resolved this to one current
+   not "first one wins": the fact log's own supersession semantics
+   are what should have already resolved this to one current
    value before it ever reaches Decide; if it hasn't, Decide refuses to
    guess which one is current rather than picking arbitrarily. *)
 let find_value (facts : evidence) ~(entity : string) ~(attribute : string) :
@@ -90,12 +90,12 @@ let evaluate ~(rule_set_version : string) ~(evaluated_at : float) (req : require
     | Conflicting _ ->
         cannot_evaluate ~clause (Printf.sprintf "conflicting %s facts were captured for %s" kind entity)
   in
-  (* The #24 time gate: a [Core.current_fact] proves validity at its own
-     [checked_at] and nothing else. Exact float equality is the contract
-     -- both numbers must be the caller's single evaluation timestamp,
-     not two reads of a clock -- so any mismatch is a caller bug and the
-     whole evaluation fails closed rather than trusting a check made for
-     a different time. *)
+  (* The time gate: a [Core.current_fact] proves validity at its own
+     [checked_at] and nothing else. Exact float equality is the
+     contract: both numbers must be the caller's single evaluation
+     timestamp, not two reads of a clock, so any mismatch is a caller
+     bug and the whole evaluation fails closed rather than trusting a
+     check made for a different time. *)
   let mistimed =
     List.filter (fun cf -> Core.current_fact_checked_at cf <> evaluated_at) facts
   in
@@ -139,27 +139,27 @@ let evaluate ~(rule_set_version : string) ~(evaluated_at : float) (req : require
             (Printf.sprintf "%s has unrecognized value %S for %s, expected a boolean" evidence_kind
                (Core.string_of_value other) entity)))
 
-(* FR-009: a diff between two evaluations of the same requirement must
+(* A diff between two evaluations of the same requirement must
    be classified as fact-driven, rule-set-version-driven, or
-   expiry-driven -- never conflated. A pure comparison over two already-
+   expiry-driven, never conflated. A pure comparison over two already-
    produced calls' inputs/outputs: it needs neither persistence nor
-   spec 001, since the caller already holds both evidence lists.
+   the fact log, since the caller already holds both evidence lists.
 
-   A prior revision returned Fact_driven by FALLTHROUGH: it never
-   required the verdicts to actually differ, and it compared values with
-   polymorphic (=), so "6.0" vs "6.00" -- the same number at a different
-   scale -- was reported as a fact change (finding #39, #14's decide
-   half). Now: identical outcomes are No_diff before any cause is
+   The ordering guards against misclassification by fallthrough:
+   identical outcomes are No_diff before any cause is
    guessed at; any *_driven answer requires verdict inequality;
-   Fact_driven is only returned when a decimal-aware comparison finds a
-   concrete change, and it NAMES the changed facts (FR-003's
-   traceability, finding #57) instead of being a bare tag. *)
+   Fact_driven is only returned when a decimal-aware comparison (never
+   polymorphic (=), under which "6.0" vs "6.00", the same number at a
+   different scale, reads as a fact change) finds a
+   concrete change, and it NAMES the changed facts (a flipped verdict
+   is traceable to the specific fact that flipped it) instead of being
+   a bare tag. *)
 type fact_change = {
   entity : string;
   attribute : string;
   old_value : Core.value option;
       (* [None] = absent in that run, or ambiguous (conflicting
-         duplicates) -- either way there is no single value to cite. *)
+         duplicates); either way there is no single value to cite. *)
   new_value : Core.value option;
 }
 
@@ -172,8 +172,8 @@ type diff_cause =
       (* Verdicts differ but neither rule-set version, fact content, nor
          expiry explains it. Reachable only on inconsistent input (e.g.
          evidence whose check-time mismatched one run's evaluated_at, so
-         that run was rejected wholesale) -- named rather than guessed
-         at, because the old fallthrough guessed Fact_driven here. *)
+         that run was rejected wholesale). Named rather than guessed
+         at: a fallthrough here would misreport Fact_driven. *)
 
 (* Decimal-aware value ordering: Num compares by Core.decimal_compare,
    never polymorphic compare, so 6.0 and 6.00 are the same value. *)
@@ -220,7 +220,7 @@ let classify_diff ~(first : verdict * evidence) ~(second : verdict * evidence) :
   in
   (* A removal is expiry, not a fact change, when every first-run fact
      under that key was current at the first evaluation and stale by the
-     second -- "we no longer know that's true", not "it changed". *)
+     second: "we no longer know that's true", not "it changed". *)
   let expiry_explains (c : fact_change) =
     let old_facts = List.filter (fun cf -> fact_key cf = (c.entity, c.attribute)) ev1 in
     values_for_key ev2 (c.entity, c.attribute) = []

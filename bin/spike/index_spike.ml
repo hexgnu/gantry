@@ -1,4 +1,4 @@
-(* Spike for task #62: streaming embedded index behind the factlog.
+(* Spike: streaming embedded index behind the factlog.
 
    Validates the design where the JSONL log stays canonical truth and a
    SQLite file is a disposable materialized index streamed from the log
@@ -9,7 +9,7 @@
    and reimplements the hashtable replay baseline rather than linking
    lib/factlog internals. Numbers feed docs/adr/0025.
 
-   Usage: dune exec bin/spike/index_spike.exe -- [data_dir] *)
+   Usage: dune exec bin/spike/index_spike.exe [data_dir] *)
 
 (* --- knobs --- *)
 

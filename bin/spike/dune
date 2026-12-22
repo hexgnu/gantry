@@ -18,7 +18,7 @@
 
 (executable
  (name decide_demo)
- (libraries core decide unix)
+ (libraries core decide unix testkit)
  (flags
   (:standard -warn-error +8)))
 
@@ -30,7 +30,12 @@
 
 (executable
  (name decide_solve_demo)
- (libraries core decide reasoning_backend)
+ (libraries core decide reasoning_backend testkit)
+ (flags
+  (:standard -warn-error +8)))
+
+(executable
+ (name rule_check)
  (flags
   (:standard -warn-error +8)))
 

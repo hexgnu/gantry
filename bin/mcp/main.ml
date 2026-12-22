@@ -1,14 +1,13 @@
 (* bin/mcp: a stdin/stdout JSON loop (one line in, one line out) wiring
-   lib/mcp -- same shape as the already-working bin/decide/main.ml. A
-   malformed request envelope is a decode error, never a silently-
-   guessed default. The shim (shim/gantry-mcp/) spawns this as a child
-   process and speaks contracts/mcp-wire.md's envelope to it over this
-   same stdin/stdout.
+   lib/mcp, same shape as bin/decide/main.ml. Decoding is fail-closed
+   via Jsondec (see jsondec.mli). The shim (shim/gantry-mcp/) spawns
+   this as a child process and speaks contracts/mcp-wire.md's envelope
+   to it over this same stdin/stdout.
 
    Attribute Schema / Caller Channel config: loaded from JSON files at
    startup per data-model.md ("a versioned config file"), with a
    built-in default (covering quickstart.md's example attributes) used
-   when no override file is given -- this is deliberately a thin,
+   when no override file is given. This is deliberately a thin,
    file-based loader, not a schema-editing tool; a schema change is an
    operator action (replace the file, restart), not something an agent
    can trigger over the wire. *)
@@ -35,7 +34,7 @@ let value_kind_of_string = function
 
 (* A malformed schema/channel config is an operator mistake caught at
    startup, not something to silently paper over: dropping a bad entry
-   (the prior behavior) would start the server with a schema missing
+   would start the server with a schema missing
    attributes the operator thought they'd configured, rejecting every
    assert_fact against them with no indication why. Fail fast instead. *)
 let config_of_json (j : Yojson.Safe.t) : Factlog.config =
@@ -131,8 +130,8 @@ let config_of_json (j : Yojson.Safe.t) : Factlog.config =
    silently falling back to the demo schema would erase the operator's
    provenance ceilings. Open directly and handle the error rather than
    Sys.file_exists-then-open: the check-then-open gap is a TOCTOU
-   window, and file_exists is true for directories too (which the old
-   code then crashed reading). *)
+   window, and file_exists is true for directories too, which must fail
+   cleanly at open rather than crash mid-read. *)
 let load_config ~(schema_path : string option) : Factlog.config =
   let raw =
     match schema_path with
@@ -175,12 +174,12 @@ let write_response_line (s : string) : unit =
    exactly one of the exploits this guards against.
 
    Request-id echo (contracts/mcp-wire.md): the shim correlates
-   responses by id, not arrival order -- under positional matching one
+   responses by id, not arrival order. Under positional matching one
    stray stdout line permanently misattributes every later response.
    The id is echoed verbatim when the request carried one; an id-less
    request (bare-stdin debugging) gets an id-less response. A line that
    cannot be parsed at all has no recoverable id, so its error response
-   is id-less too -- the shim treats that as a poisoned stream and dies,
+   is id-less too; the shim treats that as a poisoned stream and dies,
    which is the policy, not a bug. *)
 let response_text store now (line : string) : string =
   if String.length line > max_request_bytes then
@@ -201,6 +200,10 @@ let response_text store now (line : string) : string =
         | exception exn -> Yojson.Safe.to_string (with_id (error_envelope ~error:"internal_error" ~message:(Printexc.to_string exn))))
 
 let () =
+  if Array.length Sys.argv > 1 && (Sys.argv.(1) = "--help" || Sys.argv.(1) = "-h") then (
+    print_endline "usage: bin/mcp [schema-config.json]  (one JSON request per stdin line, one response envelope per stdout line)";
+    print_endline "contracts: specs/001-fact-grounding-log/contracts/mcp-wire.md and mcp-tools.md";
+    exit 0);
   (* Without this, the parent closing its read end kills the process
      with SIGPIPE mid-write; ignoring it turns that into the Sys_error
      that write_response_line treats as clean shutdown. *)

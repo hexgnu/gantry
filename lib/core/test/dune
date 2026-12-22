@@ -1,6 +1,6 @@
 (test
  (name test_core_decimal)
- (libraries core)
+ (libraries core testkit)
  (flags
   (:standard -warn-error +8)))
 
@@ -12,6 +12,6 @@
 
 (test
  (name test_core_currency)
- (libraries core)
+ (libraries core testkit)
  (flags
   (:standard -warn-error +8)))

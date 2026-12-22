@@ -1,9 +1,9 @@
-(* Property tests over the append-only/time-travel invariants (T027,
-   plan.md's Testing section): never-mutate, and get_as_of correctness.
-   Each property run gets a fresh store with a throwaway temp log file
-   -- these are genuinely random, not a fixed example-based check. *)
+(* Property tests over the append-only/time-travel invariants
+   (plan.md's Testing section): never-mutate, and get_as_of correctness.
+   Each property run gets a fresh store with a throwaway temp log file;
+   these are genuinely random, not a fixed example-based check. *)
 
-let decimal_exn s = Option.get (Core.decimal_of_string s)
+open Testkit
 
 let store_at (log_path : string) : Factlog.t =
   Factlog.open_ ~log_path
@@ -34,7 +34,7 @@ let assert_amount (store : Factlog.t) (v : int) : int =
         {
           entity = "e";
           attribute = "amount";
-          value = Core.Num (decimal_exn (string_of_int v));
+          value = Core.Num (decimal (string_of_int v));
           declared_provenance_class = Core.Measured;
           asof = None;
           valid_until = None;
@@ -90,8 +90,6 @@ let current_value (store : Factlog.t) ~(attribute : string) : Core.value =
   | Some (v : Factlog.fact_view) -> v.value
   | None -> failwith (Printf.sprintf "missing %s in get_current result" attribute)
 
-let check name cond = if not cond then failwith (Printf.sprintf "check failed: %s" name)
-
 let () =
   let store = fresh_store () in
   (* A decimal string against a number attribute coerces to Num and reads back as "3.5". *)
@@ -111,7 +109,7 @@ let () =
   (match assert_value store ~attribute:"amount" (Core.Str "abc") with
   | Error (`Fact (Factlog.Value_kind_mismatch { expected_value_kind = Factlog.Num_kind })) -> ()
   | Ok _ | Error _ -> failwith "asserting \"abc\" to a number attribute must fail value_kind_mismatch");
-  (* A decimal-looking string against a string attribute stays a Str -- no magic. *)
+  (* A decimal-looking string against a string attribute stays a Str; no magic. *)
   (match assert_value store ~attribute:"note" (Core.Str "3.5") with
   | Ok _ -> ()
   | Error _ -> failwith "asserting \"3.5\" to a string attribute must succeed");
@@ -159,7 +157,7 @@ let () =
   | Ok _ -> failwith "key reuse with a different payload must not return the cached ack"
   | Error _ -> failwith "key reuse with a different payload must be `Idempotency_key_reuse");
   (* DIFFERENT caller, same key string, different facts: a different key
-     entirely -- caller B's facts commit, B never sees A's ack. *)
+     entirely, so caller B's facts commit and B never sees A's ack. *)
   (match assert_with_key store ~caller:"tester2" ~key:"K" (num_input ~entity:"inv-b" "7") with
   | Ok ok -> check "cross-caller same key string commits the second caller's own transaction" (ok.transaction_id <> tx1)
   | Error _ -> failwith "cross-caller assert with a colliding key string must succeed");
@@ -251,9 +249,9 @@ let () =
       failwith "mid-log corruption must fail the open, not be skipped"
 
 (* --- WAL: open_ must take the lock BEFORE replay can truncate ---
-   Regression (task #59): replay_log ran before lockf, so a second
-   process merely ATTEMPTING startup against a live log would truncate
-   the owner's in-flight (soon-to-be-acked) commit as a "torn tail",
+   If replay ran before lockf, a second process merely ATTEMPTING
+   startup against a live log could truncate the owner's in-flight
+   (soon-to-be-acked) commit as a "torn tail",
    then die on the lock. Here a real second process (fork) holds the
    lock with a half-flushed record; open_ must fail with the lock error
    without modifying a single byte of the file. *)
@@ -268,7 +266,7 @@ let () =
   let ready_r, ready_w = Unix.pipe () in
   match Unix.fork () with
   | 0 ->
-      (* Child: the "owner" process mid-commit -- holds the exclusive
+      (* Child: the "owner" process mid-commit; it holds the exclusive
          lock and has flushed half of tx2's line. *)
       Unix.close ready_r;
       let oc = open_out_gen [ Open_append; Open_creat ] 0o644 log_path in
@@ -332,7 +330,7 @@ let () =
   check "failed commit leaves the durable log unchanged"
     (List.length (List.filter (fun l -> String.trim l <> "") (String.split_on_char '\n' (read_file log_path))) = 1)
 
-(* --- substring scan: correctness against the old reference, and the DoS timing --- *)
+(* --- substring scan: correctness against a String.sub reference, and the DoS timing --- *)
 
 let reference_contains ~needle haystack =
   let nlen = String.length needle and hlen = String.length haystack in
@@ -357,8 +355,8 @@ let test_substring_embedded =
 
 let () =
   (* The recorded exploit shape: 1MB source_text, 500KB quote that never
-     matches. The old String.sub scan burned ~9s copying; the in-place
-     scan must be effectively instant. *)
+     matches. A String.sub-per-position scan burns ~9s copying; the
+     in-place scan must be effectively instant. *)
   let haystack = String.make (1024 * 1024) 'a' in
   let needle = "b" ^ String.make ((500 * 1024) - 1) 'a' in
   let t0 = Unix.gettimeofday () in
@@ -400,8 +398,8 @@ let () =
   | Ok _ -> ()
   | Error _ -> failwith "at-cap source_text must be accepted"
 
-(* --- find_entities perf (task #13): index scan, not an O(n^2) fold ---
-   The old whole-fact-table fold with List.mem dedup measured 3.2s at
+(* --- find_entities perf: index scan, not an O(n^2) fold ---
+   A whole-fact-table fold with List.mem dedup measures 3.2s at
    20k entities (and ~60s at 80k). The entity-index pass is ~6ms at 20k;
    the bound here is generous for CI noise, not the target. *)
 
@@ -436,7 +434,7 @@ let () =
   check "perf: attribute_value scan finds the one match" (entities = [ "entity_000017" ]);
   check (Printf.sprintf "perf: attribute_value scan under 250ms (took %.3fs)" elapsed) (elapsed < 0.25)
 
-(* --- find_entities decimal equality (task #14): match by meaning --- *)
+(* --- find_entities decimal equality: match by meaning --- *)
 
 let () =
   let store = fresh_store () in
@@ -444,7 +442,7 @@ let () =
   | Ok _ -> ()
   | Error _ -> failwith "decimal-eq setup: asserting \"100.00\" must succeed");
   let find value = fst (Factlog.find_entities store ~entity_prefix:None ~attribute:(Some "amount") ~attribute_value:(Some value) ~max_results:10) in
-  check "find_entities: Num 100 matches stored 100.00" (find (Core.Num (decimal_exn "100")) = [ "e" ]);
+  check "find_entities: Num 100 matches stored 100.00" (find (Core.Num (decimal "100")) = [ "e" ]);
   check "find_entities: Str \"100\" coerces against a Num attribute and matches 100.00" (find (Core.Str "100") = [ "e" ]);
   check "find_entities: a different number does not match" (find (Core.Str "100.01") = []);
   (* No magic on string attributes: representation IS identity there. *)
@@ -454,7 +452,7 @@ let () =
   let find_note value = fst (Factlog.find_entities store ~entity_prefix:None ~attribute:(Some "note") ~attribute_value:(Some value) ~max_results:10) in
   check "find_entities: Str attribute stays structural (\"100.00\" does not match \"100\")" (find_note (Core.Str "100.00") = [])
 
-(* --- monotonic commit timestamps (task #43) --- *)
+(* --- monotonic commit timestamps --- *)
 
 let raw_tx_line ~(tx_id : int) ~(timestamp : float) ~(value : string) : string =
   Printf.sprintf
@@ -503,7 +501,7 @@ let () =
       Factlog.close store;
       failwith "a duplicate tx_id must fail the open"
 
-(* --- log file hardening (task #49): no symlinks, owner-only perms --- *)
+(* --- log file hardening: no symlinks, owner-only perms --- *)
 
 let () =
   let real = Filename.temp_file "factlog_real" ".jsonl" in
@@ -523,7 +521,7 @@ let () =
   check "a fresh log is created mode 600" ((Unix.stat log_path).Unix.st_perm = 0o600);
   Factlog.close store
 
-(* --- unbounded growth (task #51): key length cap, default response caps --- *)
+(* --- unbounded growth: key length cap, default response caps --- *)
 
 let () =
   let store = fresh_store () in
@@ -540,8 +538,8 @@ let () =
 
 let () =
   (* get_history: max_entries omitted means default_max_entries, not
-     unbounded. default+1 commits on one (entity,attribute) -- separate
-     transactions, since one batch may not name the same key twice (#63). *)
+     unbounded. default+1 commits on one (entity,attribute), as separate
+     transactions, since one batch may not name the same key twice. *)
   let store = fresh_store () in
   List.iter
     (fun i ->
@@ -592,7 +590,7 @@ let () =
     (List.length state.attributes = Factlog.default_max_attributes && state.truncated);
   Factlog.close store
 
-(* --- facts_found is bounded by the queried transaction (task #52) --- *)
+(* --- facts_found is bounded by the queried transaction --- *)
 
 let () =
   let store = fresh_store () in
@@ -614,7 +612,7 @@ let () =
   | Ok s -> check "facts_found: pre-first-fact as_of_time reports false" (not s.facts_found)
   | Error _ -> failwith "facts_found: pre-first-fact as_of_time must succeed (1.0 is in the past)"
 
-(* --- validity window sanity (task #52) --- *)
+(* --- validity window sanity --- *)
 
 let () =
   let store = fresh_store () in
@@ -657,7 +655,7 @@ let () =
   | Ok _ -> ()
   | Error _ -> failwith "a future asof with no valid_until must be accepted (forward-dating is legitimate)"
 
-(* --- source span persistence (task #56): the reviewer can see the quote --- *)
+(* --- source span persistence: the reviewer can see the quote --- *)
 
 let () =
   let log_path = fresh_log_path () in
@@ -698,9 +696,9 @@ let () =
   | None -> failwith "plain provenance must exist");
   Factlog.close store2
 
-(* --- read-side grounding bridge (task #25): evidence_for ------------- *)
+(* --- read-side grounding bridge: evidence_for ------------- *)
 
-let bridge_input ?(value = Core.Num (decimal_exn "6.0")) ?(asof = None) ?(valid_until = None) ?(quote = None)
+let bridge_input ?(value = Core.Num (decimal "6.0")) ?(asof = None) ?(valid_until = None) ?(quote = None)
     ?(declared = Core.Measured) ~entity ~attribute () =
   Factlog.
     { entity; attribute; value; declared_provenance_class = declared; asof; valid_until; quote }
@@ -716,7 +714,7 @@ let () =
   | Ok _ -> ()
   | Error _ -> failwith "bridge happy path: assert must succeed");
   (* Far-future probe time: a defaulted asof is the commit timestamp
-     (wall-clock), and a forward-dated fact is now a gap (#64a), so the
+     (wall-clock), and a forward-dated fact is a gap, so the
      probe must sit after it. Fixed instant keeps checked_at float-exact. *)
   let at = 4000000000.0 in
   (match Factlog.evidence_for store ~entity:"job_1" ~attribute:"amount" ~at with
@@ -755,7 +753,7 @@ let () =
   (* Supersession across transactions is NOT a conflict: newest wins. *)
   (match
      Factlog.assert_fact store ~caller_identity:"tester2" ~idempotency_key:None ~source_text:None
-       (bridge_input ~entity:"job_1" ~attribute:"amount" ~value:(Core.Num (decimal_exn "3.5")) ())
+       (bridge_input ~entity:"job_1" ~attribute:"amount" ~value:(Core.Num (decimal "3.5")) ())
    with
   | Ok _ -> ()
   | Error _ -> failwith "bridge supersession setup: assert must succeed");
@@ -767,7 +765,7 @@ let () =
         ((Core.fact_provenance term).Core.asserted_by = "tester2")
   | _ -> failwith "bridge: supersession must be Ok with the newest fact");
 
-  (* Not-yet-effective (#64a): a forward-dated fact is a gap carrying its
+  (* Not-yet-effective: a forward-dated fact is a gap carrying its
      asof; the boundary is inclusive (asof = at is effective, consistent
      with valid_until = at being current). *)
   (match
@@ -785,16 +783,16 @@ let () =
   | _ -> failwith "bridge: at just before asof must be Gap_not_yet_effective");
   Factlog.close store
 
-(* #65: ?as_of_transaction pins the bridge to the store state as of that
+(* ?as_of_transaction pins the bridge to the store state as of that
    transaction. Supersession-aware: pinned mid-chain it returns the value
-   current AT that tx, with that row's provenance -- never the head's.
+   current AT that tx, with that row's provenance, never the head's.
    [at] stays the independent currency axis. *)
 let () =
   let store = fresh_store () in
   let assert_as caller value =
     match
       Factlog.assert_fact store ~caller_identity:caller ~idempotency_key:None ~source_text:None
-        (bridge_input ~entity:"chain" ~attribute:"amount" ~value:(Core.Num (decimal_exn value)) ())
+        (bridge_input ~entity:"chain" ~attribute:"amount" ~value:(Core.Num (decimal value)) ())
     with
     | Ok (ok : Factlog.assert_ok) -> ok.transaction_id
     | Error _ -> failwith "pin setup: assert must succeed"
@@ -821,7 +819,7 @@ let () =
   check "pin: latest_transaction_id is the head" (Factlog.latest_transaction_id store = tx2);
   Factlog.close store
 
-(* #63: one batch may not name the same (entity, attribute) twice -- the
+(* One batch may not name the same (entity, attribute) twice: the
    whole batch is rejected at validation (nothing committed), with the
    error on the later entry naming the earlier index. Key-based: an
    identical duplicate is rejected exactly like a distinct one. *)
@@ -830,8 +828,8 @@ let () =
   let dup_batch v1 v2 =
     Factlog.assert_facts store ~caller_identity:"tester" ~idempotency_key:None ~source_text:None
       [
-        bridge_input ~entity:"dup" ~attribute:"amount" ~value:(Core.Num (decimal_exn v1)) ();
-        bridge_input ~entity:"dup" ~attribute:"amount" ~value:(Core.Num (decimal_exn v2)) ();
+        bridge_input ~entity:"dup" ~attribute:"amount" ~value:(Core.Num (decimal v1)) ();
+        bridge_input ~entity:"dup" ~attribute:"amount" ~value:(Core.Num (decimal v2)) ();
       ]
   in
   (match dup_batch "9.0" "3.5" with
@@ -854,8 +852,9 @@ let () =
   Factlog.close store
 
 (* Raw committed-transaction lines, bypassing assert-time validation: how
-   logs written before #63/#64b put same-key duplicates and empty strings
-   into a store (replay never re-validates), which is now the ONLY way --
+   logs written before the duplicate-batch and empty-string rules put
+   same-key duplicates and empty strings into a store (replay never
+   re-validates), the ONLY way such rows can exist,
    so the bridge's Gap_conflicting / Gap_ungroundable arms stay covered. *)
 let raw_facts_line ~(tx_id : int) ~(timestamp : float) (facts : (string * string * string * string) list) : string =
   let fact_json (entity, attribute, kind, v) =
@@ -874,7 +873,7 @@ let store_from_raw (facts : (string * string * string * string) list) : Factlog.
 let () =
   let at = 4000000000.0 in
   (* Conflict: the winning transaction committed two distinct values for
-     one key -- filtered by tx_id, not position. *)
+     one key, filtered by tx_id, not position. *)
   let store = store_from_raw [ ("dup", "amount", "num", "9.0"); ("dup", "amount", "num", "3.5") ] in
   (match Factlog.evidence_for store ~entity:"dup" ~attribute:"amount" ~at with
   | Error (Factlog.Gap_conflicting { values; _ }) ->
@@ -887,7 +886,8 @@ let () =
   | Ok [ _ ] -> ()
   | _ -> failwith "bridge: replayed identical duplicate values are not a conflict");
   Factlog.close store;
-  (* Str "" in a replayed row (pre-#64b log) is what Core.ground rejects:
+  (* Str "" in a replayed row (a log written before the empty-string
+     rule) is what Core.ground rejects:
      the bridge surfaces stop-work material, never a verdict from thin air. *)
   let store = store_from_raw [ ("job_3", "note", "str", "") ] in
   (match Factlog.evidence_for store ~entity:"job_3" ~attribute:"note" ~at with
@@ -895,8 +895,8 @@ let () =
   | _ -> failwith "bridge: replayed empty Str must be Gap_ungroundable");
   Factlog.close store
 
-(* #64b: an empty string is never a valid fact value, for every attribute
-   kind -- rejected at assert, before kind checks. *)
+(* An empty string is never a valid fact value, for every attribute
+   kind: rejected at assert, before kind checks. *)
 let () =
   let store = fresh_store () in
   let assert_empty ~attribute =
@@ -915,7 +915,7 @@ let () =
   check "empty-string rejections committed nothing" (history_length store ~entity:"e" = 0);
   Factlog.close store
 
-(* --- numeric quote linkage (#60): a number is supported only by a
+(* --- numeric quote linkage: a number is supported only by a
    STANDALONE decimal-equal token of the quote, never a digit-infix
    substring hit, and decimal-equal spellings match in both directions.
    Non-numeric kinds keep their old behavior (Bool/Enum plain substring,
@@ -942,11 +942,11 @@ let () =
     | Error (`Fact (Factlog.Value_not_supported_by_quote _)) -> ()
     | _ -> failwith ("quote linkage: " ^ name ^ " must be Value_not_supported_by_quote")
   in
-  (* The original hole: "3.5" is a digit-infix of "13.57". *)
+  (* The infix hole: "3.5" is a digit-infix of "13.57". *)
   rejected "value 3.5 vs quote \"13.57\"" (grounded ~attribute:"amount" ~value:(Core.Str "3.5") ~quote:"reading 13.57 at pole");
   accepted "value 3.5 vs quote \"3.5 ft\"" (grounded ~attribute:"amount" ~value:(Core.Str "3.5") ~quote:"clearance 3.5 ft");
-  (* Decimal-equal spellings count, in BOTH directions (the old asymmetry:
-     "3.5" matched a quote saying "3.50" but never the other way around). *)
+  (* Decimal-equal spellings count, in BOTH directions: "3.5" must match
+     a quote saying "3.50" and "3.50" a quote saying "3.5". *)
   accepted "value 3.5 vs quote \"3.50 ft\"" (grounded ~attribute:"amount" ~value:(Core.Str "3.5") ~quote:"clearance 3.50 ft");
   accepted "value 3.50 vs quote \"3.5 ft\"" (grounded ~attribute:"amount" ~value:(Core.Str "3.50") ~quote:"clearance 3.5 ft");
   (* Letter-glued digits are an identifier, not a number. *)
@@ -966,8 +966,8 @@ let () =
   accepted "str value, unrelated quote" (grounded ~attribute:"note" ~value:(Core.Str "west wall") ~quote:"inspection complete");
   Factlog.close store
 
-(* Batch atomicity as a property (#15/#54 audit residue): ONE invalid
-   fact anywhere in a batch commits nothing -- the durable log is
+(* Batch atomicity as a property: ONE invalid
+   fact anywhere in a batch commits nothing; the durable log is
    byte-identical and next_tx_id is untouched (the next successful
    commit takes exactly the id the batch would have taken). *)
 let test_batch_atomicity =
@@ -998,10 +998,10 @@ let test_batch_atomicity =
       Factlog.close store;
       rejected_at_pos && log_unchanged && nothing_visible && tx_next = tx1 + 1)
 
-(* The provenance property (task #25's point): the bridged fact's class is
-   ALWAYS pc_min(declared, channel ceiling, attribute ceiling) -- never an
+(* The provenance property: the bridged fact's class is
+   ALWAYS pc_min(declared, channel ceiling, attribute ceiling), never an
    upgrade, in particular never the declared class when any ceiling is
-   lower -- and asserted_by is the committing caller, never a read-time
+   lower; and asserted_by is the committing caller, never a read-time
    string. Each case builds a store with generated ceilings; the quote/
    source_text satisfy the llm_extracted evidence gate so every generated
    combination commits. Persistence leg: reopening from the log yields the
@@ -1053,7 +1053,7 @@ let test_bridge_provenance =
       | Error _ -> failwith "provenance property: assert must succeed for every ceiling combination");
       let bridged_class (st : Factlog.t) =
         (* Probe after the commit-time asof: a forward-dated fact is a
-           gap (#64a), not evidence. *)
+           gap, not evidence. *)
         match Factlog.evidence_for st ~entity:"e" ~attribute:"obs" ~at:4000000000.0 with
         | Ok [ cited ] ->
             let p = Core.fact_provenance (Core.current_fact_term cited.Factlog.cf_fact) in
@@ -1065,7 +1065,7 @@ let test_bridge_provenance =
       let reopened = store_at log_path in
       (* store_at's schema lacks obs/field-channel, but rows replay from the
          log; the bridge must present the PERSISTED class, independent of
-         the live schema's ceilings -- reopen with the original config. *)
+         the live schema's ceilings, so reopen with the original config. *)
       Factlog.close reopened;
       let store2 =
         Factlog.open_ ~log_path

@@ -7,7 +7,7 @@
    Timeout is enforced in-process (select deadline + SIGKILL) rather
    than by wrapping in coreutils `timeout`: the output cap already
    requires a chunked read loop, so the deadline is a select argument on
-   that same loop -- one fewer trusted external binary and millisecond
+   that same loop: one fewer trusted external binary and millisecond
    precision for free. *)
 
 type backend = Clingo | Z3
@@ -52,7 +52,7 @@ let fact_of_current (cf : Core.current_fact) : request_fact =
     valid_until = validity.Core.valid_until;
   }
 
-(* -- lowering to clingo fact syntax -- *)
+(* --- lowering to clingo fact syntax --- *)
 
 let asp_quote (s : string) : string =
   let b = Buffer.create (String.length s + 2) in
@@ -73,7 +73,7 @@ let lower_fact (f : request_fact) : string =
     (asp_quote (Core.string_of_value f.value))
     (Core.provenance_class_to_string f.provenance_class)
 
-(* -- wire forms (ADR-0023 exact field names) -- *)
+(* --- wire forms (ADR-0023 exact field names) --- *)
 
 let backend_to_string = function Clingo -> "clingo" | Z3 -> "z3"
 
@@ -125,7 +125,7 @@ let response_to_json (s : status) : Yojson.Safe.t =
   | Malformed_response d ->
       `Assoc [ ("status", `String "malformed_response"); ("diagnostic", `String d) ]
 
-(* -- clingo --outf=2 output parsing -- *)
+(* --- clingo --outf=2 output parsing --- *)
 
 let decode_error_text (e : Jsondec.decode_error) : string =
   match e.Jsondec.message with Some m -> Printf.sprintf "%s: %s" e.Jsondec.error m | None -> e.Jsondec.error
@@ -160,7 +160,7 @@ let response_of_clingo_json (output : string) : status =
       | Ok _ -> parse_last_witness fields)
   | _ -> Malformed_response "top-level JSON is not an object"
 
-(* -- subprocess invocation: deadline + output cap in one read loop -- *)
+(* --- subprocess invocation: deadline + output cap in one read loop --- *)
 
 let clingo_binary () : string =
   (* Empty counts as unset so a test can "unset" via putenv "" (OCaml's
@@ -174,7 +174,9 @@ let rec waitpid_retry (pid : int) : Unix.process_status =
 
 let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
   if timeout_ms <= 0 then
-    Backend_error (Printf.sprintf "timeout_ms must be positive (got %d); ADR-0023 forbids unbounded waits" timeout_ms)
+    Backend_error
+      (Printf.sprintf "timeout_ms is %d: unbounded waits are not allowed; pass a positive timeout_ms"
+         timeout_ms)
   else
     (* No shell: argv reaches execvp directly. stdout and stderr get
        SEPARATE pipes: clingo prepends warnings (e.g. #show of an atom
@@ -187,7 +189,7 @@ let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
     let out_read, out_write = Unix.pipe ~cloexec:true () in
     let err_read, err_write = Unix.pipe ~cloexec:true () in
     (* create_process can raise in the PARENT (posix_spawn semantics)
-       when the binary doesn't exist -- it is not guaranteed to surface
+       when the binary doesn't exist; it is not guaranteed to surface
        as a child exit 127. A missing solver must be a Backend_error
        naming the attempted path, never an escaped exception. *)
     match Unix.create_process binary argv Unix.stdin out_write err_write with
@@ -239,7 +241,7 @@ let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
         let close_reads () = List.iter Unix.close [ out_read; err_read ] in
         match read_until_eof () with
         | Error failure ->
-            (* SIGKILL to the direct child only -- see the mli's
+            (* SIGKILL to the direct child only; see the mli's
                single-process-solver note. *)
             (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
             ignore (waitpid_retry pid);
@@ -252,7 +254,7 @@ let invoke_clingo ~(program_file : string) ~(timeout_ms : int) : status =
             match waitpid_retry pid with
             | Unix.WEXITED code when code <> 0 && code <> 30 && code <> 10 && code <> 20 ->
                 (* clingo's own exit codes (10/20/30 range) encode
-                   SAT/UNSAT/OPTIMUM combinations -- not failures.
+                   SAT/UNSAT/OPTIMUM combinations, not failures.
                    Anything else is a real crash; stderr is the
                    diagnostic that explains it, stdout the fallback. *)
                 Backend_error

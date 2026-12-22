@@ -1,9 +1,10 @@
-(* Moved verbatim from bin/decide/main.ml (see wire.mli for why). The
-   decoders keep bin/decide's fail-closed discipline: numeric values
-   travel as decimal strings (ADR-0022), timestamps as epoch-second JSON
+(* The one JSON codec for Decide's wire types, shared by the CLI and
+   lib/mcp's evaluate so the two surfaces cannot drift. Decoders follow
+   Jsondec's fail-closed rule. Local constraints: numeric values travel
+   as decimal strings (ADR-0022), timestamps as epoch-second JSON
    numbers only (Jsondec rejects strings), and a malformed evidence
    entry becomes a Fact_dropped carrying whatever entity/attribute could
-   still be read -- the Gate decides whether that drop blocks. *)
+   still be read; the Gate decides whether that drop blocks. *)
 
 open Jsondec
 
@@ -41,8 +42,8 @@ let fact_drop_to_json (d : Gate.fact_drop) : Yojson.Safe.t =
     [ ("entity", `String d.Gate.entity); ("attribute", `String d.Gate.attribute); ("reason", `String d.Gate.reason) ]
 
 (* Currency and timestamp defaults are all anchored to [evaluated_at],
-   never wall-clock now (#27): replaying a recorded payload after its
-   facts expire must evaluate exactly as it did when recorded -- the
+   never wall-clock now: replaying a recorded payload after its
+   facts expire must evaluate exactly as it did when recorded. The
    verdict is a pure function of the payload, and [evaluated_at] is the
    payload's one notion of "when". *)
 let fact_of_json (json : Yojson.Safe.t) ~(evaluated_at : float) : fact_result =

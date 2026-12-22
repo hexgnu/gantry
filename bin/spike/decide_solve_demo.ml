@@ -1,9 +1,9 @@
 (* spec 004 end to end, for real: Decide.Solve.check_soundness and
-   Decide.Solve.plan_evidence_capture against the real clingo binary --
+   Decide.Solve.plan_evidence_capture against the real clingo binary:
    quickstart.md's scenarios A/B/E/F/G, run by hand before any CLI/MCP
    surface wraps either capability (no real caller needs that yet). *)
 
-let decimal s = Option.get (Core.decimal_of_string s)
+open Testkit
 
 let min_clearance clause entity min_feet =
   Decide.Min_clearance { clause; entity; measured_attribute = "measured_clearance_ft"; min_feet = decimal min_feet }
@@ -63,7 +63,7 @@ let () =
         ~timeout_s:10
   | [| _; "plan-timeout" |] ->
       (* A real, deterministic timeout needs a genuinely slow clingo (see
-         test_solve_plan.ml's fake-binary technique) -- this one-
+         test_solve_plan.ml's fake-binary technique); this one-
          requirement case against a real, fast clingo will normally
          return Ok quickly; it's here to demonstrate the call shape, not
          to reliably exercise the timeout path by hand. *)

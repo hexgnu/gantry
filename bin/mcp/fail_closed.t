@@ -1,7 +1,7 @@
 Startup invariant (factlog.mli: allowed_values required iff Enum_kind),
 both directions. An enum attribute with no allowed_values can never
-accept any value -- before this check, the server started anyway and
-every assert against it failed with a misleading value_kind_mismatch.
+accept any value, so the server must refuse to start rather than reject
+every assert against it with a misleading value_kind_mismatch.
 
   $ cat > enum_no_values.json <<'EOF'
   > {"schema_version":"t","attributes":[{"attribute":"status","value_kind":"enum"}],"caller_channels":[]}
@@ -11,7 +11,7 @@ every assert against it failed with a misleading value_kind_mismatch.
   [2]
 
 allowed_values on a non-enum kind is config the operator believes is
-enforced but never is -- also a startup failure.
+enforced but never is: also a startup failure.
 
   $ cat > values_on_string.json <<'EOF'
   > {"schema_version":"t","attributes":[{"attribute":"note","value_kind":"string","allowed_values":["a","b"]}],"caller_channels":[]}
@@ -28,28 +28,28 @@ A well-formed enum attribute still starts (empty stdin: clean exit).
   $ GANTRY_FACTLOG_LOG=good.jsonl ./main.exe good.json < /dev/null
 
 Fail-closed decode through the real binary. An ISO-8601 asof (the OLD
-contract's form) used to be silently dropped and defaulted to now --
-silent backdating; it must now be an explicit correction to epoch
-seconds, and nothing may commit.
+contract's form) is an explicit correction to epoch seconds, never
+silently dropped and defaulted to now (silent backdating), and nothing
+may commit.
 
   $ echo '{"tool":"assert_fact","params":{"entity":"job_1","attribute":"status","value":"pending","caller_identity":"tester","provenance_class":"attested","asof":"2026-01-01T00:00:00Z"}}' | GANTRY_FACTLOG_LOG=wire.jsonl ./main.exe good.json
   {"ok":false,"error":{"error":"invalid_field","message":"asof: timestamps are Unix epoch seconds (JSON number); got a string"}}
 
-A numeric idempotency_key used to be silently ignored, so a retry
-minted a second transaction instead of deduplicating.
+A numeric idempotency_key is rejected; silently ignoring it would let a
+retry mint a second transaction instead of deduplicating.
 
   $ echo '{"tool":"assert_fact","params":{"entity":"job_1","attribute":"status","value":"pending","caller_identity":"tester","provenance_class":"attested","idempotency_key":123}}' | GANTRY_FACTLOG_LOG=wire.jsonl ./main.exe good.json
   {"ok":false,"error":{"error":"invalid_field","message":"idempotency_key must be a JSON string"}}
 
-Enum membership failure used to come back as value_kind_mismatch with a
-retry_instruction that could not be followed (the kind WAS right); it
-is now its own error carrying the allowed list.
+Enum membership failure is its own error carrying the allowed list, not
+a value_kind_mismatch whose retry_instruction cannot be followed (the
+kind WAS right).
 
   $ echo '{"tool":"assert_fact","params":{"entity":"job_1","attribute":"status","value":"open","caller_identity":"tester","provenance_class":"attested"}}' | GANTRY_FACTLOG_LOG=wire.jsonl ./main.exe good.json
   {"ok":false,"error":{"entity":"job_1","attribute":"status","error":"enum_value_not_allowed","given":"open","allowed_values":["pending","approved"],"retry_instruction":"\"open\" is not in this enum attribute's allowed_values; resubmit with value set to one of allowed_values"}}
 
-The evaluate tool: a store-backed verdict over Factlog.evidence_for --
-the cited evidence carries the provenance the STORE recorded, and a
+The evaluate tool: a store-backed verdict over Factlog.evidence_for.
+The cited evidence carries the provenance the STORE recorded, and a
 caller-supplied evidence parameter is rejected (that mode lives in
 bin/decide's CLI). Timestamps are wall-clock, so they're normalized.
 

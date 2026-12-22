@@ -1,16 +1,15 @@
-(* The spec-003 stop-work gate (FR-005 / US1-AC3), promoted out of
-   bin/decide so every assembly point -- the CLI and lib/mcp's
-   `evaluate` tool -- shares ONE implementation of "a dropped fact that
-   could affect this requirement forces Cannot_evaluate". When the gate
-   lived only in bin/decide, any second front-end would have silently
-   reintroduced the drop-and-proceed bug (finding #55). [Decide.evaluate]
+(* The stop-work gate: every assembly point (the CLI and lib/mcp's
+   `evaluate` tool) shares this ONE implementation of "a dropped fact
+   that could affect this requirement forces Cannot_evaluate". A
+   front-end that filters drops out and evaluates the survivors
+   silently reintroduces the drop-and-proceed bug. [Decide.evaluate]
    still only ever sees grounded evidence; this module is the assembly
    layer's decision about what was dropped BEFORE grounding. *)
 
 type fact_drop = { entity : string; attribute : string; reason : string }
 
 (* The one (entity, attribute) pair a requirement reads. [drop_blocks]
-   and any evidence lookup must key on exactly this pair -- exposing it
+   and any evidence lookup must key on exactly this pair; exposing it
    stops callers re-deriving it inconsistently. *)
 val reads : Decide.requirement -> string * string
 

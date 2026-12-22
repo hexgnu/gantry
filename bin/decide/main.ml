@@ -4,23 +4,20 @@
 
    CALLER-SUPPLIED EVIDENCE MODE, by design: provenance_class in this
    payload is caller-declared and trusted, because this CLI is specs/002's
-   deterministic-replay vehicle -- the verdict must be a pure function of
+   deterministic-replay vehicle: the verdict must be a pure function of
    the payload (see replay.t), which a store read could not give without
    snapshotting. The store-backed path with ENFORCED effective provenance
    is lib/mcp's `evaluate` tool over Factlog.evidence_for; this binary
    stays the isolated kernel boundary.
 
-   Decoding and encoding live in lib/decide's Wire module and the #55
-   stop-work gate in its Gate module -- shared verbatim with the MCP
+   Decoding and encoding live in lib/decide's Wire module and the
+   stop-work gate in its Gate module, shared verbatim with the MCP
    evaluate tool so the two assembly points cannot drift. What remains
    here is only the envelope: read stdin, decode the envelope fields,
    partition evidence decode results, print the verdict.
 
-   Fail-closed: every required field is validated explicitly and a
-   missing/malformed one is a decode error, never a silent default.
-   Timestamps are Unix epoch seconds (JSON numbers, Jsondec's rule);
-   wall-clock now is used for exactly one thing: defaulting an omitted
-   evaluated_at. *)
+   Decoding is fail-closed via Jsondec (see jsondec.mli). Wall-clock now
+   is used for exactly one thing: defaulting an omitted evaluated_at. *)
 
 open Jsondec
 
@@ -29,6 +26,10 @@ let fail (e : decode_error) =
   exit 1
 
 let () =
+  if Array.length Sys.argv > 1 && (Sys.argv.(1) = "--help" || Sys.argv.(1) = "-h") then (
+    print_endline "usage: bin/decide  (reads one JSON evaluation request on stdin, writes the verdict JSON to stdout)";
+    print_endline "contract: specs/003-telecom-field-compliance/contracts/decide-cli-contract.md";
+    exit 0);
   let raw = In_channel.input_all stdin in
   let now = Unix.gettimeofday () in
   match Yojson.Safe.from_string raw with
@@ -48,13 +49,13 @@ let () =
                   | Error e -> fail e
                   | Ok requirement -> (
                       (* "evidence" is REQUIRED, even when intentionally
-                         empty (send `[]`) -- a prior version treated an
-                         absent key as "legitimately empty," which silently
-                         accepted a mis-keyed payload (e.g. a caller still
-                         using the old "facts" name) as a zero-evidence
-                         scenario instead of erroring. There is no longer
-                         any input shape that resolves to empty evidence
-                         except an explicit `"evidence": []`. *)
+                         empty (send `[]`): treating an absent key as
+                         "legitimately empty" would silently accept a
+                         mis-keyed payload (e.g. a caller still using an
+                         old "facts" name) as a zero-evidence scenario
+                         instead of erroring. No input shape resolves to
+                         empty evidence except an explicit
+                         `"evidence": []`. *)
                       match field fields "evidence" with
                       | Some (`List items) ->
                           let results = List.map (Wire.fact_of_json ~evaluated_at) items in

@@ -1,13 +1,12 @@
-(* T013: the six cases bin/spike/decide_demo.ml demonstrates by hand,
-   wired into dune runtest as real assertions -- notably the two
-   adversarial regressions this session found and fixed (entity-blind
-   lookup, first-wins conflict resolution), which previously only lived
-   in a manually-invoked executable nobody re-ran on every decide.ml
-   change. T013b: FR-009's diff-classification function. *)
+(* The six cases bin/spike/decide_demo.ml demonstrates by hand,
+   wired into dune runtest as real assertions, notably the regression
+   pins for two adversarial bugs (entity-blind lookup, first-wins
+   conflict resolution). Also covers diff classification between two
+   evaluations of the same requirement. *)
 
 let now = 1000.0
 
-let decimal s = Option.get (Core.decimal_of_string s)
+open Testkit
 
 let ground_fact entity attribute value =
   let raw = Core.raw ~entity ~attribute ~value:(Some value) in
@@ -24,8 +23,6 @@ let min_clearance entity =
     { clause = "1.1 HVAC clearance"; entity; measured_attribute = "measured_clearance_ft"; min_feet = decimal "5.0" }
 
 let eval req facts = Decide.evaluate ~rule_set_version:"test" ~evaluated_at:now req (evidence_of facts)
-
-let check name cond = if not cond then failwith (Printf.sprintf "FAILED: %s" name)
 
 let () =
   check "compliant: measured clearance meets the minimum"
@@ -69,12 +66,12 @@ let () =
     | Decide.Cannot_evaluate _ -> true
     | _ -> false);
 
-  (* #24: a currency witness minted at one time is rejected at another.
-     The old (fact * proof_of_currency) design let a proof minted from
-     any always-valid fact validate ANY fact at ANY time; the pairing
-     forgery is now a compile error (there is no pair), and the
-     time-reuse forgery is this deterministic rejection. If evaluate
-     ever goes back to discarding the binding, this check fails. *)
+  (* Time gate: a currency witness minted at one time is rejected at
+     another. A separable (fact * proof_of_currency) pair lets a proof
+     minted from any always-valid fact validate ANY fact at ANY time;
+     the pairing forgery is a compile error (there is no pair value to
+     forge), and the time-reuse forgery is this deterministic rejection.
+     If evaluate ever discards the binding, this check fails. *)
   let req = min_clearance "job_1" in
   let ev_checked_at_now = evidence_of [ ("job_1", "measured_clearance_ft", Core.Num (decimal "6.0")) ] in
   check "time gate: evidence checked at t1 is rejected by an evaluation at t2, never trusted"
@@ -89,15 +86,13 @@ let () =
         contains reason "currency-checked at"
     | _ -> false);
 
-  (* T013b: FR-009 diff classification. *)
+  (* Diff classification. *)
   let v1 = eval req [ ("job_1", "measured_clearance_ft", Core.Num (decimal "6.0")) ] in
-  (* Identical runs are No_diff -- the case the old classifier reported
-     as Fact_driven by fallthrough (#39). *)
   check "classify_diff: identical runs are No_diff, never Fact_driven by fallthrough"
     (Decide.classify_diff ~first:(v1, ev_checked_at_now) ~second:(v1, ev_checked_at_now) = Decide.No_diff);
 
-  (* #14/#39 decide half: a scale-only rewrite (6.0 -> 6.00) is the same
-     number, hence the same outcome, hence No_diff. *)
+  (* A scale-only rewrite (6.0 -> 6.00) is the same number, hence the
+     same outcome, hence No_diff. *)
   let ev_rescaled = evidence_of [ ("job_1", "measured_clearance_ft", Core.Num (decimal "6.00")) ] in
   let v_rescaled = eval req [ ("job_1", "measured_clearance_ft", Core.Num (decimal "6.00")) ] in
   check "classify_diff: scale-only value change (6.0 -> 6.00) is No_diff"
@@ -107,7 +102,7 @@ let () =
      scale, that difference must not be blamed: decimal-aware comparison
      finds no fact change, so the answer is Unexplained, not
      Fact_driven. (Outcomes made to differ by evaluating against a
-     different min_feet under the same rule_set_version -- exactly the
+     different min_feet under the same rule_set_version, exactly the
      inconsistent-input shape Unexplained exists to name.) *)
   let stricter =
     Decide.Min_clearance
@@ -143,7 +138,7 @@ let () =
 
   (* Expiry: a fact current at t=now but stale by t=now+10. Re-minting
      the evidence at the later time (the only honest way to evaluate at
-     it) drops the expired fact, so the second run has no measurement --
+     it) drops the expired fact, so the second run has no measurement:
      "we no longer know that's true", not "it changed". *)
   let raw = Core.raw ~entity:"job_1" ~attribute:"measured_clearance_ft" ~value:(Some (Core.Num (decimal "6.0"))) in
   let provenance = Core.{ asserted_by = "test"; asserted_at = now; provenance_class = Measured } in
@@ -163,4 +158,4 @@ let () =
     (Decide.classify_diff ~first:(v_before_expiry, ev_before_expiry) ~second:(v_after_expiry, ev_after_expiry)
     = Decide.Expiry_driven);
 
-  print_endline "OK: all lib/decide regression + FR-009 diff-classification assertions passed"
+  print_endline "OK: all lib/decide regression + diff-classification assertions passed"

@@ -1,8 +1,9 @@
-(* T017b/T018/T019/T019b/T020/T021: Decide.Solve.plan_evidence_capture
-   against real clingo -- minimum-cost evidence-capture planning over a
-   caller-supplied Open Requirement set. *)
+(* Solve.plan_evidence_capture against real clingo: minimum-cost
+   evidence-capture planning over a caller-supplied Open Requirement
+   set, including shared-fact merging, window/identity limits, and
+   backend-failure behavior. *)
 
-let decimal s = Option.get (Core.decimal_of_string s)
+open Testkit
 
 let open_req ?(asof = 1000.0) ?valid_until entity attribute : Solve.open_requirement =
   {
@@ -12,12 +13,10 @@ let open_req ?(asof = 1000.0) ?valid_until entity attribute : Solve.open_require
     valid_window = { asof; valid_until };
   }
 
-let check name cond = if not cond then failwith (Printf.sprintf "FAILED: %s" name)
-
 let has_entity_attr plan ea = List.mem ea plan.Solve.captures
 
 let () =
-  (* T018: three independent open requirements, each needing its own capture. *)
+  (* Three independent open requirements, each needing its own capture. *)
   (match
      Solve.plan_evidence_capture
        [ open_req "job_1" "measured_clearance_ft"; open_req "job_2" "measured_clearance_ft"; open_req "job_3" "measured_clearance_ft" ]
@@ -29,8 +28,8 @@ let () =
         (List.for_all (fun (req, settled) -> settled = (req.Solve.entity, req.Solve.attribute)) plan.settled_by)
   | Error _ -> failwith "FAILED: expected Ok plan for three independent requirements");
 
-  (* T019: two requirements resolving to the identical (entity, attribute)
-     with overlapping windows settle together -- 1 capture, not 2. *)
+  (* Two requirements resolving to the identical (entity, attribute)
+     with overlapping windows settle together: 1 capture, not 2. *)
   (match
      Solve.plan_evidence_capture
        [ open_req "job_7" "measured_clearance_ft"; open_req "job_7" "measured_clearance_ft" ]
@@ -45,7 +44,7 @@ let () =
         | _ -> false)
   | Error _ -> failwith "FAILED: expected Ok plan for shared-fact case");
 
-  (* T019b(a): same (entity, attribute) but disjoint validity windows --
+  (* Same (entity, attribute) but disjoint validity windows:
      never merged, even though identity otherwise matches. *)
   (match
      Solve.plan_evidence_capture
@@ -58,8 +57,8 @@ let () =
   | Ok plan -> check "disjoint windows: never merged (total_captures = 2)" (plan.total_captures = 2)
   | Error _ -> failwith "FAILED: expected Ok plan for disjoint-window case");
 
-  (* T019b(b): similar-but-not-identical attribute names are never
-     fuzzy-matched -- FR-006's identity half, not just its window half. *)
+  (* Similar-but-not-identical attribute names are never fuzzy-matched:
+     the merge rule's identity half, not just its window half. *)
   (match
      Solve.plan_evidence_capture
        [ open_req "job_7" "measured_clearance_ft"; open_req "job_7" "measured_clearance_feet" ]
@@ -68,14 +67,14 @@ let () =
   | Ok plan -> check "near-miss attribute names: never fuzzy-merged (total_captures = 2)" (plan.total_captures = 2)
   | Error _ -> failwith "FAILED: expected Ok plan for near-miss-attribute case");
 
-  (* T020: a deliberately tiny timeout, forced deterministically rather
-     than by hoping a real ASP instance happens to be slow -- same_fact's
+  (* A deliberately tiny timeout, forced deterministically rather
+     than by hoping a real ASP instance happens to be slow: same_fact's
      actual overlap relation isn't an adversarial worst case for a real
      solver, so "make the input big" is not a reliable way to trigger
      this. Instead, a fake `clingo` (a shell script that just sleeps)
      gets prepended onto PATH ahead of the real one; `timeout 1s` then
      deterministically kills it at exactly the boundary run_clingo's own
-     exit-124 dispatch already maps to Timeout -- this exercises the real
+     exit-124 dispatch already maps to Timeout. This exercises the real
      run_clingo/timeout wrapping code path, not a mocked return value. *)
   let fake_bin_dir = Filename.temp_file "gantry_fake_bin_" "" in
   Sys.remove fake_bin_dir;
@@ -86,7 +85,7 @@ let () =
   close_out oc;
   Unix.chmod fake_clingo_path 0o755;
   (* GANTRY_CLINGO_PATH is checked before PATH (reasoning_backend.ml's
-     own documented precedence) -- clearing it is required so the fake
+     own documented precedence); clearing it is required so the fake
      binary on PATH is actually what gets run, not a real clingo the
      ambient environment happens to point the override at. *)
   Unix.putenv "GANTRY_CLINGO_PATH" "";
@@ -96,9 +95,9 @@ let () =
   | Ok _ -> failwith "FAILED: expected Timeout against a deliberately-slow fake clingo, got Ok"
   | Error other -> failwith (Printf.sprintf "FAILED: expected Timeout, got: %s" (Reasoning_backend.describe other)));
 
-  (* T021: Solve backend unavailable -- never a plan computed by any
+  (* Solve backend unavailable: never a plan computed by any
      other means. Same PATH-restriction technique as test_solve_soundness
-     (GANTRY_CLINGO_PATH is already cleared from T020, above). *)
+     (GANTRY_CLINGO_PATH is already cleared above). *)
   Unix.putenv "PATH" "/usr/bin:/bin";
   check "backend unavailable: never a plan computed by any other means"
     (match Solve.plan_evidence_capture [ open_req "job_1" "measured_clearance_ft" ] ~timeout_s:10 with

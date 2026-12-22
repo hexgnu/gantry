@@ -1,9 +1,9 @@
-(* Gate = the promoted #55 stop-work gate. These tests pin the blocking
+(* Gate is the stop-work gate. These tests pin the blocking
    semantics at the library level so both assembly points (bin/decide,
    lib/mcp evaluate) inherit them; bin/decide's cram tests separately pin
    the wire bytes. *)
 
-let check name b = if not b then failwith ("FAILED: " ^ name)
+open Testkit
 
 let contains ~needle haystack =
   let n = String.length needle and h = String.length haystack in

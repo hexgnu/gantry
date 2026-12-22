@@ -1,5 +1,5 @@
-(* T016: property-based tests over Decide.evaluate's boundary cases,
-   via qcheck -- a handful of well-chosen properties, not an attempt to
+(* Property-based tests over Decide.evaluate's boundary cases,
+   via qcheck: a handful of well-chosen properties, not an attempt to
    replace test_decide.ml's example-based regression cases. *)
 
 let now = 1000.0
@@ -17,7 +17,7 @@ let min_clearance ~entity ~min_feet =
   Decide.Min_clearance { clause = "c"; entity; measured_attribute = "measured_clearance_ft"; min_feet }
 
 (* The verdict must exactly track decimal_compare for any integer
-   measured/min_feet pair -- no off-by-one, no inversion. *)
+   measured/min_feet pair: no off-by-one, no inversion. *)
 let prop_threshold_matches_decimal_compare =
   QCheck.Test.make ~name:"min_clearance verdict tracks decimal_compare" ~count:500
     QCheck.(pair int_small int_small)
@@ -33,7 +33,7 @@ let prop_threshold_matches_decimal_compare =
       | _ -> false)
 
 (* Evidence filed against any entity other than the requirement's own
-   never satisfies it -- the regression this session's review found. *)
+   never satisfies it: the entity-blind-lookup regression pin. *)
 let prop_wrong_entity_never_satisfies =
   QCheck.Test.make ~name:"evidence for a different entity never satisfies the requirement" ~count:200
     QCheck.(triple int_small (string_size (Gen.return 6)) (string_size (Gen.return 6)))
@@ -46,7 +46,7 @@ let prop_wrong_entity_never_satisfies =
       | _ -> false)
 
 (* Two distinct measurements for the same (entity, attribute) is always
-   Cannot_evaluate, never "first one wins" -- the other regression. *)
+   Cannot_evaluate, never "first one wins": the other regression pin. *)
 let prop_conflicting_evidence_never_resolves_silently =
   QCheck.Test.make ~name:"conflicting evidence for the same entity+attribute is always cannot_evaluate" ~count:200
     QCheck.(pair int_small int_small)
@@ -73,7 +73,7 @@ let prop_non_numeric_value_is_cannot_evaluate =
       | Decide.Cannot_evaluate _ -> true
       | _ -> false)
 
-(* #24's time gate: a witness minted at [now] never satisfies an
+(* The time gate: a witness minted at [now] never satisfies an
    evaluation at any other time, however satisfying its value is. *)
 let prop_mistimed_witness_is_always_rejected =
   QCheck.Test.make ~name:"evidence currency-checked at a different time is always cannot_evaluate" ~count:200

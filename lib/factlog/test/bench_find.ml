@@ -1,8 +1,8 @@
-(* Perf harness behind task #13's numbers; not run by `dune runtest`
+(* Perf harness behind the find_entities numbers; not run by `dune runtest`
    (the timed regression check lives in test_factlog.ml). Reproduce:
-     dune exec lib/factlog/test/bench_find.exe -- 20000
-   Before the entity index: 3.2s find_entities at 20k, ~60s at 80k.
-   After: ~6ms at 20k, ~30ms at 80k. *)
+     dune exec lib/factlog/test/bench_find.exe 20000
+   Without the entity index: 3.2s find_entities at 20k, ~60s at 80k.
+   With it: ~6ms at 20k, ~30ms at 80k. *)
 
 let () =
   let log_path = Filename.temp_file "factlog_bench" ".jsonl" in

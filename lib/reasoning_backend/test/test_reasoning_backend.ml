@@ -1,10 +1,10 @@
 (* ADR-0023 envelope tests: request serialization from Core-grounded
    evidence, response parsing from canned clingo --outf=2 fixtures (no
    live solver needed), the output-cap and timeout guards against fake
-   binaries (GANTRY_CLINGO_PATH), the z3 enum-reservation, and -- when
-   clingo is on PATH -- live SAT/UNSAT round-trips. *)
+   binaries (GANTRY_CLINGO_PATH), the z3 enum-reservation, and, when
+   clingo is on PATH, live SAT/UNSAT round-trips. *)
 
-let check name cond = if not cond then failwith (Printf.sprintf "FAILED: %s" name)
+open Testkit
 
 let contains ~needle haystack =
   let n = String.length needle in
@@ -19,7 +19,7 @@ let assoc_exn name fields k =
 let current_fact () =
   let raw =
     Core.raw ~entity:"job_1" ~attribute:"measured_clearance_ft"
-      ~value:(Some (Core.Num (Option.get (Core.decimal_of_string "6.5"))))
+      ~value:(Some (Core.Num (decimal "6.5")))
   in
   let provenance =
     { Core.asserted_by = "field_tech_7"; asserted_at = 1700000000.0; provenance_class = Core.Measured }
@@ -32,7 +32,7 @@ let current_fact () =
       | Error _ -> failwith "FAILED: test fact stale"
       | Ok cf -> cf)
 
-(* -- request envelope: exact ADR-0023 field names, annotations carried -- *)
+(* --- request envelope: exact ADR-0023 field names, annotations carried --- *)
 
 let test_request_serialization () =
   let fact = Reasoning_backend.fact_of_current (current_fact ()) in
@@ -78,7 +78,7 @@ let test_fact_lowering () =
     (Reasoning_backend.lower_fact hostile
     = {|gantry_fact("evil\").\n:- fact_injection. %","measured_clearance_ft","6.5",measured).|})
 
-(* -- response parsing: canned clingo --outf=2 fixtures -- *)
+(* --- response parsing: canned clingo --outf=2 fixtures --- *)
 
 let sat_fixture =
   {|{"Solver": "clingo version 5.6.2",
@@ -119,7 +119,7 @@ let test_response_serialization () =
     (Yojson.Safe.to_string (Reasoning_backend.response_to_json (Reasoning_backend.Backend_error "boom"))
     = {|{"status":"backend_error","diagnostic":"boom"}|})
 
-(* -- fake backends via GANTRY_CLINGO_PATH -- *)
+(* --- fake backends via GANTRY_CLINGO_PATH --- *)
 
 let write_fake_binary ~(name : string) ~(body : string) : string =
   let dir = Filename.temp_file "gantry_fake_" "" in
@@ -170,8 +170,8 @@ let test_timeout () =
 let test_nonpositive_timeout_rejected () =
   match Reasoning_backend.solve (trivial_request ~timeout_ms:0) with
   | Reasoning_backend.Backend_error msg ->
-      check "timeout_ms=0: message says positive required"
-        (String.length msg > 0 && msg.[0] = 't' (* "timeout_ms must be positive..." *))
+      check "timeout_ms=0: message demands a positive timeout"
+        (contains ~needle:"unbounded waits are not allowed; pass a positive timeout_ms" msg)
   | other -> failwith ("FAILED: timeout_ms=0: " ^ Reasoning_backend.describe other)
 
 (* create_process can raise ENOENT in the PARENT (posix_spawn
@@ -194,7 +194,7 @@ let test_z3_enum_reserved () =
         (String.length msg >= 26 && String.sub msg 0 26 = "z3 adapter not implemented")
   | other -> failwith ("FAILED: z3: " ^ Reasoning_backend.describe other)
 
-(* -- live clingo (loud skip when absent) -- *)
+(* --- live clingo (loud skip when absent) --- *)
 
 let clingo_on_path () =
   Sys.getenv_opt "PATH" |> Option.value ~default:""

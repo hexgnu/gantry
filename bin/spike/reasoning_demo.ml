@@ -1,7 +1,7 @@
 (* ADR-0023 end-to-end: grounded evidence (Core.ground + is_current)
    lowered into the request envelope, a real Clingo solve over the spike
    .lp programs, and the response envelope back out. The solver's atoms
-   are printed as what they are -- ungrounded candidates a real caller
+   are printed as what they are: ungrounded candidates a real caller
    would pass back through Core.ground before trusting. *)
 
 let read_file path =
@@ -11,7 +11,7 @@ let read_file path =
   s
 
 (* One grounded, currency-checked fact per run: the spike programs do
-   not consume gantry_fact/4, so it is inert for solving -- what it
+   not consume gantry_fact/4, so it is inert for solving; what it
    demonstrates is the Infer->Solve handoff shape (lowered facts and the
    program share one request). *)
 let demo_fact () =
@@ -53,7 +53,7 @@ let run_and_report label program_file =
         | Some c -> Printf.sprintf "proven optimal, jobs covered = %d" (-c)
         | None -> "satisfiable");
       List.iter (fun a -> Printf.printf "  (ungrounded candidate) %s\n" a) atoms
-  | Unsat -> Printf.printf "SOLVER RESULT: proven UNSATISFIABLE -- no valid schedule exists\n"
+  | Unsat -> Printf.printf "SOLVER RESULT: proven UNSATISFIABLE, no valid schedule exists\n"
   | other -> Printf.printf "UNEXPECTED: %s\n" (Reasoning_backend.describe other));
   Printf.printf "response envelope: %s\n" (Yojson.Safe.to_string (Reasoning_backend.response_to_json response));
   print_newline ()

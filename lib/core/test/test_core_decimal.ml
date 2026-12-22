@@ -5,12 +5,7 @@
    bug ("--..."), which mattered because the factlog durably serializes
    Num values through it. *)
 
-let check name cond = if not cond then failwith (Printf.sprintf "FAILED: %s" name)
-
-let decimal s =
-  match Core.decimal_of_string s with
-  | Some d -> d
-  | None -> failwith (Printf.sprintf "FAILED: %S did not parse" s)
+open Testkit
 
 let rejected s = Core.decimal_of_string s = None
 
@@ -23,9 +18,9 @@ let () =
     (rejected "4.000000000000000001");
 
   (* REGRESSION (overflow at legal scales): compare must be exact even
-     where the old mantissa * pow10 rescale wrapped. max_int at scale 0
-     vs scale 9 forced a *10^9 rescale under the old code. *)
-  check "max_int > 0.000000001 (old rescale wrapped here)"
+     where a mantissa * pow10 rescale wraps mod 2^63. max_int at scale 0
+     vs scale 9 forces a *10^9 rescale. *)
+  check "max_int > 0.000000001 (a pow10 rescale wraps here)"
     (Core.decimal_compare (decimal "4611686018427387903") (decimal "0.000000001") > 0);
   check "min_int < -0.000000001 (negative mirror)"
     (Core.decimal_compare (decimal "-4611686018427387904") (decimal "-0.000000001") < 0);
@@ -43,8 +38,8 @@ let () =
   check "lone dot rejected" (rejected ".");
   check "lone minus rejected" (rejected "-");
   (* DECISION: digits are required on BOTH sides of the dot. "1." and
-     ".5" are rejected -- a compliance gate should demand the canonical
-     spelling, not guess at shorthand. (".5" and "-.5" parsed before.) *)
+     ".5" are rejected: a compliance gate should demand the canonical
+     spelling, not guess at shorthand. *)
   check "trailing dot \"1.\" rejected" (rejected "1.");
   check "leading dot \".5\" rejected" (rejected ".5");
   check "\"-.5\" rejected" (rejected "-.5");
@@ -60,10 +55,10 @@ let () =
   check "negative zero equals zero" (Core.decimal_compare (decimal "-0.0") (decimal "0") = 0);
   check "leading zeros parse" (Core.decimal_compare (decimal "007.50") (decimal "7.5") = 0);
 
-  (* REGRESSION (min_int sign bug): the old serializer went through
-     [abs], which is a no-op-with-wrong-sign at min_int and printed
-     "--...". These exact strings are what the factlog writes to disk,
-     so they must round-trip. *)
+  (* REGRESSION (min_int sign bug): a serializer that routes through
+     [abs] is a no-op-with-wrong-sign at min_int and prints "--...".
+     These exact strings are what the factlog writes to disk, so they
+     must round-trip. *)
   check "min_int at scale 0 round-trips"
     (Core.string_of_decimal (decimal "-4611686018427387904") = "-4611686018427387904");
   check "min_int mantissa at scale 3 serializes with one sign"

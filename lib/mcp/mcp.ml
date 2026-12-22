@@ -1,18 +1,15 @@
 (* MCP tool-server library implementing ADR-0020's integration
-   surface; a thin binding layer over factlog's public API. Translates
+   surface: a thin binding layer over factlog's public API, plus
+   decide's Gate/Wire for the evaluate tool. Translates
    contracts/mcp-wire.md's request/response envelope to/from
    contracts/mcp-tools.md's per-tool Input/Output/Error shapes.
-
-   Fail-closed by design, same discipline as bin/decide/main.ml: every
-   required field is validated explicitly; a missing/malformed field is
-   a decode error, never a silent default. The field decoders live in
-   Jsondec, shared with bin/decide. *)
+   Decoding is fail-closed via Jsondec (see jsondec.mli). *)
 
 open Jsondec
 
 let value_kind_to_string = function Factlog.Str_kind -> "string" | Num_kind -> "number" | Bool_kind -> "boolean" | Enum_kind -> "enum"
 
-(* The wire value is a JSON string/number/boolean per mcp-tools.md -- a
+(* The wire value is a JSON string/number/boolean per mcp-tools.md. A
    JSON int converts to [Core.Num] exactly (string_of_int is lossless),
    but a JSON float is rejected outright rather than converted: OCaml's
    float can't represent an arbitrary decimal exactly, and routing it
@@ -28,7 +25,7 @@ let value_of_json (j : Yojson.Safe.t option) : (Core.value, decode_error) result
   | Some (`Float _) ->
       Error
         (decode_error "invalid_value"
-           ~message:"numeric value arrived as a JSON float, which cannot represent an exact decimal -- send it as a decimal string instead (e.g. \"3.14\")")
+           ~message:"numeric value arrived as a JSON float, which cannot represent an exact decimal; send it as a decimal string instead (e.g. \"3.14\")")
   | Some (`Bool b) -> Ok (Core.Bool b)
   | Some _ -> Error (decode_error "invalid_field" ~message:"value must be a string, number, or boolean")
   | None -> Error (decode_error "missing_field" ~message:"value is required")
@@ -50,10 +47,10 @@ let pc_of_json fields k ~default : (Core.provenance_class, decode_error) result 
 
 (* [attribute_vocabulary_inline]: assert_fact embeds the full
    allowed_attributes list in its one unknown_attribute error; a BATCH
-   rejection must not repeat the whole vocabulary per rejected fact
-   (task #48: a measured 121x response amplification -- schema size x
-   rejected count). run_assert_facts passes false and emits the list
-   once at the batch_rejected envelope instead. *)
+   rejection must not repeat the whole vocabulary per rejected fact (a
+   measured 121x response amplification: schema size x rejected count).
+   run_assert_facts passes false and emits the list once at the
+   batch_rejected envelope instead. *)
 let assert_error_to_json ?(attribute_vocabulary_inline = true) (e : Factlog.assert_error) : Yojson.Safe.t =
   let base tag extra = `Assoc (("error", `String tag) :: extra) in
   match e with
@@ -142,12 +139,12 @@ let assert_error_to_json ?(attribute_vocabulary_inline = true) (e : Factlog.asse
           ( "retry_instruction",
             `String
               (Printf.sprintf
-                 "this fact and facts[%d] assert the same (entity, attribute); one transaction records one row per key -- merge them into a single entry, or assert the correction in a separate call"
+                 "this fact and facts[%d] assert the same (entity, attribute); one transaction records one row per key: merge them into a single entry, or assert the correction in a separate call"
                  other_index) );
         ]
 
 (* Call-level assert errors shared verbatim by assert_fact and
-   assert_facts -- one serializer so the two tools can never drift. *)
+   assert_facts: one serializer so the two tools can never drift. *)
 let shared_assert_error_to_json
     (e :
       [ `Source_text_too_long of Factlog.length_violation
@@ -197,15 +194,15 @@ let shared_assert_error_to_json
           ("retry_instruction", `String "retry the same request (reuse the same idempotency_key) once the server's storage is healthy");
         ]
 
-(* Read-back trust marking (task #36): read responses return caller-
-   supplied strings verbatim, and the shim renders the whole payload as
-   one text block to the model. A string VALUE whose provenance is
-   llm_extracted or attested is caller/document text, not an operator-
-   vetted fact -- the top-level untrusted_content flag tells the
-   consumer (shim/client) the payload needs delimiting before it is
-   shown to a model. Mechanical by design: provenance class + value
-   shape, no content inspection. Persisted quotes/source_texts are raw
-   document text and always count. *)
+(* Read-back trust marking: read responses return caller-supplied
+   strings verbatim, and the shim renders the whole payload as one text
+   block to the model. A string VALUE whose provenance is llm_extracted
+   or attested is caller/document text, not an operator-vetted fact, so
+   the top-level untrusted_content flag tells the consumer (shim/client)
+   the payload needs delimiting before it is shown to a model.
+   Mechanical by design: provenance class + value shape, no content
+   inspection. Persisted quotes/source_texts are raw document text and
+   always count. *)
 let value_is_untrusted (v : Core.value) (pc : Core.provenance_class) : bool =
   match (v, pc) with Core.Str _, (Core.Llm_extracted | Core.Attested) -> true | _ -> false
 
@@ -261,9 +258,10 @@ let assert_ok_to_json (ok : Factlog.assert_ok) : Yojson.Safe.t =
 
 (* --- per-tool handlers --- *)
 
-(* get_current's attributes filter: a non-string entry used to be
-   silently filter_mapped away, turning a typo'd filter into a shorter
-   answer the caller mistakes for complete. Wrong-typed entry = error. *)
+(* get_current's attributes filter: a non-string entry is a decode
+   error, never silently filter_mapped away. Dropping it would turn a
+   typo'd filter into a shorter answer the caller mistakes for
+   complete. *)
 let optional_string_list fields k : (string list option, decode_error) result =
   match field fields k with
   | None -> Ok None
@@ -278,11 +276,11 @@ let optional_string_list fields k : (string list option, decode_error) result =
       >>= fun l -> Ok (Some l)
   | Some _ -> Error (decode_error "invalid_field" ~message:(Printf.sprintf "%s must be a JSON array of strings" k))
 
-(* A negative response cap is a caller bug (task #52): it used to fall
-   through to the generic "total > m" comparison and come back as an
-   empty, truncated:true result -- indistinguishable from "entity has
-   nothing", which is exactly the silent-wrong-answer shape this surface
-   forbids. *)
+(* A negative response cap is a caller bug and is a typed error, never
+   an empty-but-truncated answer: letting it reach the generic
+   "total > m" comparison yields an empty, truncated:true result,
+   indistinguishable from "entity has nothing", which is exactly the
+   silent-wrong-answer shape this surface forbids. *)
 let optional_count (fields : (string * Yojson.Safe.t) list) (k : string) : (int option, decode_error) result =
   optional_int fields k >>= function
   | Some n when n < 0 -> Error (decode_error "invalid_field" ~message:(Printf.sprintf "%s must be a non-negative integer" k))
@@ -493,9 +491,9 @@ let run_assert_facts (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) : 
           err_envelope (shared_assert_error_to_json e)
       | Error (`Facts errs) ->
           (* allowed_attributes appears ONCE at the envelope, never per
-             rejected fact (task #48: embedding the vocabulary in every
-             unknown_attribute error made the response O(schema x
-             rejected), a measured 121x amplification). It is the same
+             rejected fact: embedding the vocabulary in every
+             unknown_attribute error makes the response O(schema x
+             rejected), a measured 121x amplification. It is the same
              list for every fact by construction. *)
           let allowed_attributes =
             List.find_map
@@ -522,16 +520,16 @@ let run_assert_facts (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) : 
               | Some attrs -> [ ("allowed_attributes", `List (List.map (fun a -> `String a) attrs)) ]
               | None -> [])))
 
-(* --- evaluate (ADR-0020's Decide-stage tool, task #18) ----------------
+(* --- evaluate (ADR-0020's Decide-stage tool) --------------------------
 
    The store-backed assembly path: evidence comes ONLY from
-   Factlog.evidence_for -- typed, currency-checked at evaluated_at, and
+   Factlog.evidence_for, typed, currency-checked at evaluated_at, and
    carrying the provenance the store recorded at assert time (ceilings
    applied), never a class the caller declares at read time. There is
    deliberately no evidence parameter; caller-supplied evidence is
    bin/decide's explicitly-labeled CLI mode for the benchmark kernel.
-   Every store gap flows through Gate.evaluate_gated -- the same #55
-   stop-work gate bin/decide uses -- so the two assembly points cannot
+   Every store gap flows through Gate.evaluate_gated, the same
+   stop-work gate bin/decide uses, so the two assembly points cannot
    drift on what blocks a verdict. *)
 
 let reason_of_gap ~(entity : string) ~(attribute : string) ~(evaluated_at : float) (gap : Factlog.gap) : string =
@@ -579,9 +577,9 @@ let handle_evaluate (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) (no
   optional_int fields "transaction_id" >>= fun transaction_id ->
   (* Pin validation mirrors get_as_of's, same wording: a pin beyond the
      latest committed transaction is out_of_range, never a silent clamp
-     to head (task #65). transaction_id and evaluated_at are independent
-     axes -- the pin decides WHICH facts exist, evaluated_at decides
-     WHEN currency is judged. *)
+     to head. transaction_id and evaluated_at are independent axes: the
+     pin decides WHICH facts exist, evaluated_at decides WHEN currency
+     is judged. *)
   let head = Factlog.latest_transaction_id t in
   (match transaction_id with
   | Some tx when tx > head ->
@@ -606,7 +604,7 @@ let handle_evaluate (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) (no
   match Wire.verdict_to_json verdict ~dropped with
   | `Assoc verdict_fields ->
       (* as_of_transaction is the tx the evidence was actually read from
-         (the pin when given, otherwise head) -- recorded on EVERY
+         (the pin when given, otherwise head), recorded on EVERY
          response so callers can pin a later replay to it. *)
       Ok
         (`Assoc
@@ -627,12 +625,12 @@ let handle (t : Factlog.t) (now : float) (envelope : Yojson.Safe.t) : Yojson.Saf
           | "get_history" -> ( match handle_get_history t fields with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
           | "get_provenance" -> ( match handle_get_provenance t fields with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
           | "find_entities" -> ( match handle_find_entities t fields with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
-          | "evaluate" -> ( match handle_evaluate t fields now with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
           | "describe_schema" -> (
               match require_string fields "caller_identity" with
               | Error e -> err_envelope (error_to_json e)
               | Ok caller_identity -> (
                   match handle_describe_schema t fields ~caller_identity with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e)))
+          | "evaluate" -> ( match handle_evaluate t fields now with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
           | other -> err_envelope (`Assoc [ ("error", `String "unknown_tool"); ("message", `String (Printf.sprintf "unknown tool %S" other)) ]))
       | Some (`String _), _ -> err_envelope (`Assoc [ ("error", `String "invalid_field"); ("message", `String "params must be a JSON object") ])
       | _ -> err_envelope (`Assoc [ ("error", `String "missing_field"); ("message", `String "tool is required") ]))

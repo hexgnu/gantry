@@ -1,6 +1,6 @@
 (* ADR-0019 spike: run one real fact from the telecom field-compliance
    scenario (specs/003) through the actual ground() function and see what
-   happens. Not a demo -- a correctness check against a compiler. *)
+   happens. Not a demo, a correctness check against a compiler. *)
 
 let () =
   let now = Unix.gettimeofday () in
@@ -24,7 +24,7 @@ let () =
       | Error (Core.Not_yet_effective_until t) -> Printf.printf "NOT YET EFFECTIVE until %f\n" t)
   | Error (Core.Missing_field f) -> Printf.printf "GROUNDING FAILURE: missing %s\n" f);
 
-  (* Second case: a malformed fact (empty attribute) -- must fail to
+  (* Second case: a malformed fact (empty attribute). It must fail to
      ground, not be silently coerced. This is the honest-degradation
      path (ADR-0014), exercised here as a grounding_failure, not a crash. *)
   let bad_raw = Core.raw ~entity:"job_1" ~attribute:"" ~value:(Some (Core.Str "breaker_panel")) in

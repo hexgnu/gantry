@@ -1,21 +1,21 @@
-(* Solve-stage wiring (spec 004): see solve.mli for the load-bearing scope
+(* Solve-stage wiring: see solve.mli for the load-bearing scope
    note on what "structural soundness" checks here (a declared rule set,
    never decide.ml's own match branches, which are already exhaustive by
    construction). *)
 
 (* The two static .lp programs are checked-in files read at runtime, not
-   embedded source -- but a path relative to the repo root (right for
+   embedded source. But a path relative to the repo root (right for
    `dune exec`, which inherits the invoker's real cwd) is not the same
    path relative to a test's cwd (`dune runtest` runs each test inside
    its own mirrored _build/default/... directory, at a depth that varies
    per executable). Baking a dune-computed workspace-root string in at
-   build time doesn't fix this either -- %{workspace_root} is itself
+   build time doesn't fix this either: %{workspace_root} is itself
    resolved relative to the rule's own directory, for build
    reproducibility, not as a portable absolute path. Instead: search
    upward from wherever this executable actually lives for the known
-   repo-relative suffix -- works unchanged for both invocation styles
+   repo-relative suffix. That works unchanged for both invocation styles
    and at any directory depth, since dune always mirrors the full source
-   tree under one common build root -- in this case, the real _build
+   tree under one common build root; the real _build
    directory sits directly under the real repo root, so climbing enough
    parents from a test's _build/default/... working directory reaches
    the genuine checked-in file, not a build-mirrored copy. *)
@@ -33,15 +33,15 @@ let find_repo_relative (suffix : string) : string =
 let soundness_program_path = find_repo_relative "lib/reasoning_backend/decide/soundness.lp"
 let evidence_plan_program_path = find_repo_relative "lib/reasoning_backend/decide/evidence_plan.lp"
 
-(* -- shared plumbing (T004/T005/T006) -- *)
+(* --- shared plumbing --- *)
 
 let decimal_to_asp_term (d : Core.decimal) : string = Core.string_of_decimal d
-(* Never through float -- ADR-0022, research.md Decision 3. *)
+(* Never through float: decimal strings reach ASP verbatim (ADR-0022). *)
 
 (* Writes [facts] concatenated with the static program at [program_path]
    to a fresh temp file, calls Reasoning_backend.run_clingo unchanged on
    it, and always cleans the temp file up afterward. This is the one
-   place either capability talks to run_clingo -- no second copy. *)
+   place either capability talks to run_clingo, no second copy. *)
 let run_with_facts ~(program_path : string) ~(facts : string list) ~(timeout_s : int) :
     Reasoning_backend.status =
   let temp_path = Filename.temp_file "gantry_solve_" ".lp" in
@@ -65,12 +65,12 @@ let run_with_facts ~(program_path : string) ~(facts : string list) ~(timeout_s :
       close_out oc;
       (* Defending this boundary explicitly: when the clingo binary
          genuinely can't be found/exec'd, Unix.create_process raises
-         Unix.Unix_error as an uncaught exception -- there is no process
+         Unix.Unix_error as an uncaught exception. There is no process
          and therefore no exit code for run_clingo's own WEXITED
          dispatch to classify, so that dispatch (correctly) never sees
          this case at all. Caught here rather than fixed inside
-         reasoning_backend.ml itself, which this feature's own plan.md
-         commits to reusing unchanged -- never letting an exception from
+         reasoning_backend.ml itself, which this module reuses
+         unchanged: never letting an exception from
          a dependency cross into this library's result-typed API is this
          module's own responsibility, not something to assume the
          dependency already guarantees. *)
@@ -79,16 +79,16 @@ let run_with_facts ~(program_path : string) ~(facts : string list) ~(timeout_s :
         Reasoning_backend.Backend_error (Printf.sprintf "%s: %s(%s)" fn arg (Unix.error_message err)))
 
 (* The shared result-unwrapping convention from contracts/solve-module-
-   contract.md: never collapsed into a success case for either capability
-   -- Unsat/Timeout/Backend_error/Malformed_response all stay distinct
-   Error values, never silently treated as "nothing found". *)
+   contract.md: never collapsed into a success case for either
+   capability. Unsat/Timeout/Backend_error/Malformed_response all stay
+   distinct Error values, never silently treated as "nothing found". *)
 let require_ok_result (status : Reasoning_backend.status) :
     (string list * int option, Reasoning_backend.status) result =
   match status with
   | Reasoning_backend.Ok_result { atoms; cost } -> Ok (atoms, cost)
   | (Unsat | Timeout | Backend_error _ | Malformed_response _) as failure -> Error failure
 
-(* Manual parsing of our own shown atoms (`name(1,2)`, `name(3)`) --
+(* Manual parsing of our own shown atoms (`name(1,2)`, `name(3)`):
    avoids adding a regex-library dependency for a format this module
    fully controls on both ends. *)
 let parse_args (prefix : string) (atom : string) : string list option =
@@ -106,7 +106,7 @@ let parse_int_pairs (prefix : string) (atoms : string list) : (int * int) list =
 let parse_int_singles (prefix : string) (atoms : string list) : int list =
   List.filter_map (fun atom -> match parse_args prefix atom with Some [ a ] -> Some (int_of_string a) | _ -> None) atoms
 
-(* -- rule-set structural soundness -- *)
+(* --- rule-set structural soundness --- *)
 
 type contradiction =
   | Duplicate_clause of { clause : string; conflicting_params : (string * string) list }
@@ -116,8 +116,8 @@ type soundness_result = Sound | Unsound of contradiction
 
 (* A requirement's kind-specific scope: (kind, entity, attribute, param).
    [param] is the decimal string for Min_clearance, a fixed placeholder
-   for Required_evidence_present (which has no numeric parameter at all) --
-   driven entirely by [Decide.requirement]'s existing fields, no new
+   for Required_evidence_present (which has no numeric parameter at all).
+   Driven entirely by [Decide.requirement]'s existing fields, no new
    fields invented on [requirement] itself. *)
 let scope_of (req : Decide.requirement) : string * string * string * string =
   let kind = Decide.requirement_kind req in
@@ -134,7 +134,7 @@ let param_name_of_kind (kind : string) : string = if kind = "min_clearance" then
 (* Clingo string literals: quote, and double any embedded quote. Clause/
    entity/attribute text here is controlled vocabulary (clause ids,
    attribute names) from requirement.ml's own existing fields, never
-   arbitrary user prose -- this is a defensive escape, not an expected
+   arbitrary user prose. This is a defensive escape, not an expected
    real case. *)
 let asp_string (s : string) : string = "\"" ^ String.concat "\\\"" (String.split_on_char '"' s) ^ "\""
 
@@ -149,8 +149,8 @@ let soundness_facts (declared : Decide.requirement list) : string list =
 let check_soundness ~(rule_set_version : string) (declared : Decide.requirement list) ~(timeout_s : int) :
     (soundness_result, Reasoning_backend.status) result =
   ignore rule_set_version;
-  (* FR-002's scope note: the caller, not this function, keys a cache by
-     rule_set_version -- this module stays stateless, matching
+  (* The caller, not this function, keys any cache by
+     rule_set_version; this module stays stateless, matching
      Decide.evaluate's own shape. *)
   let facts = soundness_facts declared in
   let status = run_with_facts ~program_path:soundness_program_path ~facts ~timeout_s in
@@ -172,7 +172,7 @@ let check_soundness ~(rule_set_version : string) (declared : Decide.requirement 
           | [] -> Sound))
     (require_ok_result status)
 
-(* -- minimum-cost evidence-capture planning -- *)
+(* --- minimum-cost evidence-capture planning --- *)
 
 type valid_window = { asof : float; valid_until : float option }
 
@@ -190,13 +190,11 @@ type plan = {
 }
 
 (* Two Open Requirements settle together only when their (entity,
-   attribute) matches AND their validity windows overlap (spec.md Edge
-   Cases #2 / data-model.md's equivalence rule) -- real identity plus a
-   real time check, computed here in plain OCaml float comparison, never
-   a fuzzy similarity judgment and never encoded as ASP arithmetic (the
-   solver only ever sees the already-decided boolean result, per
-   research.md Decision 4's "exact half trusts nothing it didn't compute
-   itself" discipline). *)
+   attribute) matches AND their validity windows overlap: real identity
+   plus a real time check, computed here in plain OCaml float
+   comparison, never a fuzzy similarity judgment and never encoded as
+   ASP arithmetic. The solver only ever sees the already-decided boolean
+   result; the exact half trusts nothing it didn't compute itself. *)
 let windows_overlap (a : valid_window) (b : valid_window) : bool =
   let end_of (w : valid_window) = match w.valid_until with Some v -> v | None -> Float.infinity in
   a.asof <= end_of b && b.asof <= end_of a
@@ -226,7 +224,7 @@ let plan_evidence_capture (open_reqs : open_requirement list) ~(timeout_s : int)
       let captures = List.map entity_attr_of captured_ids in
       (* evidence_plan.lp's own integrity constraint (`:- open_req(I), not
          settled(I).`) guarantees every open requirement is settled by
-         some captured id in a valid answer set -- if this ever raises,
+         some captured id in a valid answer set. If this ever raises,
          that constraint didn't hold, which is a bug in evidence_plan.lp
          itself, not a normal runtime outcome; failing loudly here is the
          correct response, not a silently-wrong plan. *)

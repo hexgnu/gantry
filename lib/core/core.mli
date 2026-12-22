@@ -4,12 +4,11 @@
    get a grounded term is [ground]" was a comment, not a compiler fact.
    With this signature, [ground] is the only way to produce a
    [grounded term] and [is_current] is the only way to produce a
-   [current_fact] -- a caller outside this module cannot fabricate
+   [current_fact]: a caller outside this module cannot fabricate
    either. [current_fact] binds the fact AND the timestamp it was
-   verified current at: the predecessor type ([proof_of_currency]) was
-   a bare witness carrying neither, so one minted from any always-valid
-   fact could be paired with ANY fact at ANY time (ADR-0018 violation,
-   finding #24). *)
+   verified current at. A bare witness carrying neither could be minted
+   from any always-valid fact and paired with ANY fact at ANY time, an
+   ADR-0018 violation. *)
 
 type ungrounded
 type grounded
@@ -31,7 +30,7 @@ type validity = {
   valid_until : float option;
 }
 
-(* Exact decimal (value = mantissa * 10^(-scale)) per ADR-0022 -- never a
+(* Exact decimal (value = mantissa * 10^(-scale)) per ADR-0022: never a
    float in replay-sensitive arithmetic. *)
 type decimal
 
@@ -59,8 +58,8 @@ val raw : entity:string -> attribute:string -> value:value option -> ungrounded 
 type grounding_failure = Missing_field of string
 
 (* Why a fact is not current at a given time: expired ([Stale_since
-   valid_until]) or forward-dated ([Not_yet_effective_until asof], #64a).
-   Distinct because their repairs differ -- re-measure vs wait. *)
+   valid_until]) or forward-dated ([Not_yet_effective_until asof]).
+   Distinct because their repairs differ: re-measure vs wait. *)
 type not_current =
   | Stale_since of float
   | Not_yet_effective_until of float
@@ -89,7 +88,7 @@ val fact_value : grounded term -> value
 
 (* Read-only: lets a boundary (e.g. lib/reasoning_backend's ADR-0023
    envelope) carry a fact's provenance/validity annotations without the
-   caller re-stating them -- re-stating is exactly the fabrication risk
+   caller re-stating them; re-stating is exactly the fabrication risk
    hiding [Fact] was meant to kill. *)
 val fact_provenance : grounded term -> provenance
 val fact_validity : grounded term -> validity

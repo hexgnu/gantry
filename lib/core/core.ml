@@ -1,6 +1,6 @@
 (* Grounding gate per ADR-0011/0018/0019. Phantom-typed phases: a term can
    only become [grounded] by passing through [ground], and [ground] can
-   fail -- never a silent coercion. This is the spike: does this actually
+   fail, never a silent coercion. This is the spike: does this actually
    compile and behave the way the ADRs claim, in real OCaml. *)
 
 type ungrounded
@@ -25,29 +25,29 @@ type validity = {
 
 (* Exact decimal: value = mantissa * 10^(-scale). ADR-0022 requires
    replay-sensitive arithmetic to use exact sorts (Int/Decimal), never
-   float -- this is that sort, built on plain ints so comparison never
+   float. This is that sort, built on plain ints so comparison never
    touches floating point. *)
 type decimal = { mantissa : int; scale : int }
 
 (* Fractional parts longer than this are rejected by [decimal_of_string].
    The mantissa is already bounded by native-int parsing (at most 19
    significant digits, |mantissa| < 2^62), so the cap is not what makes
-   comparison safe -- [decimal_compare] below is digit-exact and never
+   comparison safe: [decimal_compare] below is digit-exact and never
    rescales arithmetically. The cap exists to bound wire input: without
    it a 10k-digit fractional part is an accepted scale, and every
-   consumer of the decimal (serialization, padding, the old pow10
-   rescale) pays for it. 9 digits is sub-nanofoot precision for the
-   measurements this gate exists to judge. *)
+   consumer of the decimal (serialization, padding, comparison) pays
+   for it. 9 digits is sub-nanofoot precision for the measurements this
+   gate exists to judge. *)
 let max_scale = 9
 
 let is_digits (s : string) : bool =
   s <> "" && String.for_all (fun c -> c >= '0' && c <= '9') s
 
-(* Strict grammar: -?[0-9]+(.[0-9]+)? -- digits are required on BOTH
+(* Strict grammar: -?[0-9]+(.[0-9]+)?. Digits are required on BOTH
    sides of the dot, so "1.", ".5", "-.5" are rejected along with the
-   int_of_string extras ("0x1A", "1_0", leading '+', spaces). The old
-   parser took anything [int_of_string_opt] took, so "0xFF" was a legal
-   measurement. The sign stays attached through [int_of_string_opt] so
+   int_of_string extras ("0x1A", "1_0", "0xFF", leading '+', spaces),
+   none of which is a legal measurement spelling.
+   The sign stays attached through [int_of_string_opt] so
    "-9223372036854775808" (min_int) still parses, and native-int
    parsing is what rejects mantissa overflow. *)
 let decimal_of_string (s : string) : decimal option =
@@ -70,9 +70,9 @@ let decimal_of_string (s : string) : decimal option =
       (int_of_string_opt (sign ^ int_digits ^ frac_part))
 
 (* The magnitude of [d] as digit strings split at the decimal point:
-   (integer digits, fraction digits). Never negates the mantissa --
-   only strips the '-' from its decimal rendering -- so it is exact
-   for min_int, where [abs] silently returns a negative number. *)
+   (integer digits, fraction digits). Never negates the mantissa, only
+   strips the '-' from its decimal rendering, so it is exact for
+   min_int, where [abs] silently returns a negative number. *)
 let split_magnitude (d : decimal) : string * string =
   let s = string_of_int d.mantissa in
   let digits = if d.mantissa < 0 then String.sub s 1 (String.length s - 1) else s in
@@ -84,13 +84,13 @@ let split_magnitude (d : decimal) : string * string =
   (String.sub digits 0 cut, String.sub digits cut d.scale)
 
 (* Digit-exact comparison: sign first, then integer digits (by length,
-   then lexicographically -- valid because [split_magnitude]'s integer
+   then lexicographically, valid because [split_magnitude]'s integer
    part never has a leading zero unless it is exactly "0"), then
    fraction digits right-padded to a common width. No multiplication,
-   so no rescale overflow: the old [mantissa * pow10 (dscale)] wrapped
-   mod 2^63 and declared 4.000000000000000001 >= 14.5. This must stay
-   overflow-safe on its own, not via the parse cap, because it is the
-   trust boundary for any decimal however it was built. *)
+   so no rescale overflow: a rescale like [mantissa * pow10 scale]
+   wraps mod 2^63 and can declare 4.000000000000000001 >= 14.5. This
+   must stay overflow-safe on its own, not via the parse cap, because
+   it is the trust boundary for any decimal however it was built. *)
 let decimal_compare (a : decimal) (b : decimal) : int =
   let sa = compare a.mantissa 0 and sb = compare b.mantissa 0 in
   if sa <> sb then compare sa sb
@@ -113,7 +113,7 @@ let string_of_decimal (d : decimal) : string =
   let int_digits, frac_digits = split_magnitude d in
   if d.scale = 0 then sign ^ int_digits else Printf.sprintf "%s%s.%s" sign int_digits frac_digits
 
-(* A fact's value, structured per data-model.md -- never a bare string
+(* A fact's value, structured per data-model.md: never a bare string
    a caller or a downstream match has to re-parse to find out what kind
    of thing it actually is. *)
 type value =
@@ -141,11 +141,11 @@ let provenance_class_of_string = function
 
 (* The GADT: note there is no constructor here that lets you build a
    [grounded term] directly. The only way to get one is [ground] below.
-   [Raw.value] is [value option], not [value] -- a decoder that couldn't
+   [Raw.value] is [value option], not [value]: a decoder that couldn't
    parse/wasn't given a value has no honest [value] to supply, and
    [None] lets [ground] reject that uniformly for every kind (Str/Num/
-   Bool) instead of only catching it for [Str ""] as a prior revision
-   did, leaving Num/Bool with no "absent" representation at all. *)
+   Bool). Gating only [Str ""] would leave Num/Bool with no "absent"
+   representation at all. *)
 type _ term =
   | Raw : { entity : string; attribute : string; value : value option } -> ungrounded term
   | Fact : {
@@ -190,12 +190,12 @@ let ground (Raw { entity; attribute; value } : ungrounded term) (provenance : pr
         Ok (Fact { entity; attribute; value; provenance; validity })
 
 (* is_current : Term[Grounded] -> Timestamp -> Result<CurrentFact, NotCurrent>
-   (ADR-0018). [at] is whatever time the caller is evaluating against --
+   (ADR-0018). [at] is whatever time the caller is evaluating against:
    for a replayed payload that is the recorded evaluated_at, not
    wall-clock now. The window is inclusive on both ends: asof = at is
-   effective, consistent with valid_until = at being current (#64a: a
-   forward-dated fact used to serve as current evidence because only
-   valid_until was gated). *)
+   effective, consistent with valid_until = at being current. Both ends
+   are gated; gating only valid_until would let a forward-dated fact
+   serve as current evidence. *)
 let is_current (term : grounded term) (at : float) : (current_fact, not_current) result =
   match term with
   | Fact { validity; _ } ->
@@ -216,7 +216,7 @@ let describe_grounded (term : grounded term) : string =
         (provenance_class_to_string provenance.provenance_class)
 
 (* Accessors, not the [Fact] constructor itself, are what core.mli exposes
-   to callers outside this module -- [Fact] and [current_fact]'s fields
+   to callers outside this module. [Fact] and [current_fact]'s fields
    are hidden there, so [ground]/[is_current] become the ONLY way to
    produce a value of either type, not just the documented way. *)
 let fact_entity (Fact { entity; _ } : grounded term) = entity

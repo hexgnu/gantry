@@ -1,5 +1,5 @@
 (* Minimal Decide stage (ADR-0017). [find_value]/[lookup_failure] are
-   intentionally not exposed -- they're [evaluate]'s internal evidence
+   intentionally not exposed: they're [evaluate]'s internal evidence
    lookup, not a public utility; keeping them out of this signature is
    what stops a future caller from reimplementing the same lookup
    elsewhere instead of going through [evaluate]. *)
@@ -25,7 +25,7 @@ type verdict = {
 (* Each witness binds a grounded fact to the time it was verified
    current at ([Core.is_current] is its only constructor). [evaluate]
    rejects, as Cannot_evaluate, any witness whose check-time is not its
-   own [evaluated_at] -- a currency check minted for one time cannot be
+   own [evaluated_at]: a currency check minted for one time cannot be
    replayed at another. *)
 type evidence = Core.current_fact list
 
@@ -33,9 +33,9 @@ val evaluate : rule_set_version:string -> evaluated_at:float -> requirement -> e
 
 val describe : verdict -> string
 
-(* FR-009: classify what changed between two evaluations of the same
-   requirement. Fact_driven names the changed facts (FR-003: a flipped
-   verdict is traceable to the specific fact that flipped it). *)
+(* Classify what changed between two evaluations of the same
+   requirement. Fact_driven names the changed facts: a flipped
+   verdict is traceable to the specific fact that flipped it. *)
 type fact_change = {
   entity : string;
   attribute : string;

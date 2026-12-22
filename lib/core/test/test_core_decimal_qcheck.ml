@@ -1,7 +1,7 @@
 (* Property tests for Core's decimal code against a test-only exact
    reference. [Core.decimal] is abstract, so each case starts from a
    generated (mantissa, scale) pair, is rendered to a string by the
-   test's own formatter, and goes through [Core.decimal_of_string] --
+   test's own formatter, and goes through [Core.decimal_of_string],
    the only constructor callers have. *)
 
 (* 10^0 .. 10^9: scale is capped at 9 by Core.decimal_of_string, so a
@@ -27,7 +27,7 @@ let reference_compare (ma, sa) (mb, sb) : int =
     let w = max sa sb in
     compare (ra * pow10.(w - sa)) (rb * pow10.(w - sb))
 
-(* Test-side rendering of (m, s) -- deliberately not Core's serializer,
+(* Test-side rendering of (m, s), deliberately not Core's serializer,
    so the round-trip property doesn't test string_of_decimal against
    itself. Strips the '-' from string_of_int's output instead of
    negating, so m = min_int is exact. *)
@@ -51,7 +51,7 @@ let mantissa_gen =
         (2, map (fun d -> min_int + d) (int_range 0 1000));
       ])
 
-(* Scale 0..9 -- the whole range Core.decimal_of_string accepts. *)
+(* Scale 0..9, the whole range Core.decimal_of_string accepts. *)
 let repr_gen = QCheck.Gen.(pair mantissa_gen (int_range 0 9))
 
 let repr : (int * int) QCheck.arbitrary =

@@ -3,4 +3,4 @@
    of that exists yet. The working executables today are bin/decide
    (specs/003) and bin/mcp (specs/001). *)
 
-let () = print_endline "gantry: pipeline not yet implemented -- see docs/spec/pipeline-spec.md"
+let () = print_endline "gantry: pipeline not yet implemented; see docs/spec/pipeline-spec.md"

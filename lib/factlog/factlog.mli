@@ -1,6 +1,6 @@
 (* EAVT fact store (spec 001-fact-grounding-log). [t] is abstract: the
    only way a fact enters the store is a successful [assert_fact]/
-   [assert_facts] call -- same interface-boundary discipline
+   [assert_facts] call, the same interface-boundary discipline
    core.mli/decide.mli already established: no raw constructor escapes
    this module, so "every stored fact passed validation" is a compiler
    fact about callers of this module, not a convention. *)
@@ -15,7 +15,7 @@ type attribute_schema_entry = {
   max_provenance_class : Core.provenance_class option;
 }
 
-(* Declarative config this store is opened with -- loaded by the
+(* Declarative config this store is opened with, loaded by the
    caller (bin/mcp) from versioned files at startup, per data-model.md;
    this library doesn't know or care where the bytes came from. *)
 type config = {
@@ -30,7 +30,7 @@ type t
 (* [log_path] is the append-only durability file: replayed on [open_]
    if it already exists, appended to on every successful commit. Replay
    tolerates exactly one kind of damage: a corrupt FINAL line (a torn
-   tail from an interrupted append -- never acknowledged to its caller)
+   tail from an interrupted append, never acknowledged to its caller)
    is truncated away with a stderr report; a corrupt line anywhere
    before the end is acked data gone bad and fails the open. *)
 val open_ : log_path:string -> config -> t
@@ -42,14 +42,14 @@ val close : t -> unit
 
 (* Substring-scan DoS caps (a measured 1MB source_text x 500KB quote
    request pinned the serial server for ~9s): enforced at validation so
-   every caller gets them. Oversized inputs are typed rejections --
+   every caller gets them. Oversized inputs are typed rejections:
    [`Source_text_too_long] at call level, [Quote_too_long] per fact. *)
 val max_source_text_bytes : int
 val max_quote_bytes : int
 
 (* Unbounded-growth bounds: idempotency keys are capped in length (they
    persist in every keyed log line and in memory forever) and the
-   idempotency table in size -- a NEW key past the bound is refused with
+   idempotency table in size; a NEW key past the bound is refused with
    [`Idempotency_table_full] rather than LRU-evicted, because eviction
    would silently break the replay promise for the evicted key. *)
 val max_idempotency_key_bytes : int
@@ -78,7 +78,7 @@ type assert_input = {
   quote : string option;
   (* [quote] is per-fact; [source_text] is shared across the whole call
      (assert_fact passes a single-element batch, so the two tools never
-     diverge in shape -- mcp-tools.md's assert_facts already shares one
+     diverge in shape: mcp-tools.md's assert_facts already shares one
      source_text across facts[], and assert_fact's own source_span is
      just the N=1 case of that same shape). *)
 }
@@ -86,8 +86,8 @@ type assert_input = {
 type assert_error =
   | Missing_entity
   | Missing_attribute
-  (* Str "" is never a valid fact value, whatever the attribute kind
-     (#64b): stored, it was the one row shape Core.ground rejects, so the
+  (* Str "" is never a valid fact value, whatever the attribute kind:
+     stored, it is the one row shape Core.ground rejects, so the
      read bridge could only stop-work on it. Rejected uniformly before
      kind checks. *)
   | Empty_string_value
@@ -95,16 +95,16 @@ type assert_error =
   | Value_kind_mismatch of { expected_value_kind : value_kind }
   (* Enum MEMBERSHIP failure is distinct from a kind mismatch: the value
      was a string (the right kind for an enum), it just isn't in the
-     attribute's closed set -- so the repair is "pick from
+     attribute's closed set, so the repair is "pick from
      allowed_values", not "change the value's shape". [given] is the
      rejected string, echoed so the error body is self-contained. *)
   | Enum_value_not_allowed of { given : string; allowed_values : string list }
   | Missing_source_span of { declared : Core.provenance_class; effective : Core.provenance_class }
   | Quote_not_in_source of { declared : Core.provenance_class; effective : Core.provenance_class }
   (* For Num-kinded values the quote must contain a STANDALONE numeric
-     token decimal-equal to the value -- not flanked by digits, letters,
-     or a decimal point -- so "3.5 ft"/"3.50 ft" support 3.5 but
-     "13.57"/"a3.5b" do not (#60). Bool/Enum values use plain substring. *)
+     token decimal-equal to the value (not flanked by digits, letters,
+     or a decimal point), so "3.5 ft"/"3.50 ft" support 3.5 but
+     "13.57"/"a3.5b" do not. Bool/Enum values use plain substring. *)
   | Value_not_supported_by_quote of { declared : Core.provenance_class; effective : Core.provenance_class }
   | Quote_too_long of length_violation
   (* Fired only when BOTH ends of the validity window were given and the
@@ -112,8 +112,8 @@ type assert_error =
      by "now": backdating (or forward-dating) a fact's effective time is
      legitimate; the transaction timestamp stays server-assigned. *)
   | Valid_until_not_after_asof of { asof : float; valid_until : float }
-  (* One row per (entity, attribute) per transaction (#63): a batch that
-     names the same key twice is rejected whole -- distinct values would
+  (* One row per (entity, attribute) per transaction: a batch that
+     names the same key twice is rejected whole; distinct values would
      commit a conflict the read bridge can only stop-work on, identical
      values would record two rows for one assertion. Key-based, so no
      value comparison is involved; the error lands on the later entry
@@ -126,9 +126,9 @@ type assert_ok = { transaction_id : int; timestamp : float; facts : asserted_fac
 
 (* Idempotency semantics (both assert functions): the key is scoped to
    (caller_identity, idempotency_key) and covers one exact raw payload
-   (the inputs as sent, plus source_text). A byte-identical retry --
-   including after a restart; the key and a payload digest are persisted
-   in the log line -- replays the original [assert_ok]. The same key
+   (the inputs as sent, plus source_text). A byte-identical retry
+   (including after a restart: the key and a payload digest are persisted
+   in the log line) replays the original [assert_ok]. The same key
    with a different payload is [`Idempotency_key_reuse], never a cached
    ack for facts that were not committed. A different caller using the
    same key string is simply a different key.
@@ -136,7 +136,7 @@ type assert_ok = { transaction_id : int; timestamp : float; facts : asserted_fac
    committed, in-memory state is unchanged, and the message carries the
    underlying I/O error. *)
 
-(* A single-fact convenience over [assert_facts] -- not a separate code
+(* A single-fact convenience over [assert_facts], not a separate code
    path, so the two tools can never silently diverge in behavior. *)
 val assert_fact :
   t ->
@@ -269,9 +269,9 @@ val describe_schema :
   t -> attribute:string option -> caller_identity:string -> schema_view_entry list * string * Core.provenance_class option
 (* (entries, schema_version, caller_channel_max_provenance_class) *)
 
-(* Read-side grounding bridge (task #25): the stored row -- with its
+(* Read-side grounding bridge: the stored row (with its
    EFFECTIVE provenance class, the committing caller, and the commit
-   timestamp -- is re-presented through Core.ground/Core.is_current, so
+   timestamp) is re-presented through Core.ground/Core.is_current, so
    the evidence Decide sees is typed, currency-checked at [at], and
    carries the provenance the STORE recorded, never what a read-time
    caller declares. *)
@@ -281,16 +281,16 @@ type gap =
   | Gap_stale of { valid_until : float }
       (** latest fact's validity window closed before [at] *)
   | Gap_not_yet_effective of { asof : float }
-      (** latest fact is forward-dated: its asof is after [at] (#64a) --
+      (** latest fact is forward-dated: its asof is after [at], so it is
           not yet evidence, stop-work *)
   | Gap_conflicting of { transaction_id : int; values : Core.value list }
       (** the winning transaction committed 2+ distinct values for this
-          key. Defensive since #63 (assert_facts rejects same-key
+          key. Defensive (assert_facts rejects same-key
           batches): reachable only from logs written before that rule. *)
   | Gap_ungroundable of { reason : string }
       (** stored row Core.ground rejects (only an empty Str value);
-          treated as "stuck pending review" -- stop-work. Defensive since
-          #64b (assert rejects Str ""): reachable only from logs written
+          treated as "stuck pending review": stop-work. Defensive
+          (assert rejects Str ""): reachable only from logs written
           before that rule. Unparseable stored values are unrepresentable
           here: replay refuses the whole log on one, and live commits
           store an already-typed value. *)
@@ -301,7 +301,7 @@ type cited_fact = {
 }
 
 (* Highest committed transaction id; 0 on an empty store. The head
-   [evidence_for] reads from when no pin is given -- exposed so the
+   [evidence_for] reads from when no pin is given; exposed so the
    evaluate surface can validate a pin and report the tx actually used. *)
 val latest_transaction_id : t -> int
 

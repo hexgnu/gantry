@@ -1,7 +1,7 @@
 (test
  (name test_factlog)
  (modules test_factlog)
- (libraries core factlog qcheck unix)
+ (libraries core factlog qcheck unix testkit)
  (flags
   (:standard -warn-error +8)))
 

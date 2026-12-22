@@ -1,12 +1,11 @@
 (* Fail-closed JSON decode kit shared by the wire boundaries (lib/mcp
-   and bin/decide) -- collapsed from byte-identical copies in the two
-   at the rule-of-three limit. It lives in its own tiny library rather
-   than in lib/mcp because bin/decide must not drag the fact store in
-   just to parse a request.
+   and bin/decide). It lives in its own tiny library rather than in
+   lib/mcp because bin/decide must not drag the fact store in just to
+   parse a request.
 
    The one discipline every helper enforces: a field that is PRESENT
    but the wrong type is a decode ERROR naming the field and the
-   expected shape -- never a silent None. "Optional" means the field
+   expected shape, never a silent None. "Optional" means the field
    may be absent; it never means a malformed value may be ignored. *)
 
 type decode_error = { error : string; message : string option }

@@ -1,5 +1,5 @@
 % Real NPHardEval instance (Data_V1/MSP, complexity_level 5), not
-% invented data -- github.com/casmlab/NPHardEval, Apache-2.0.
+% invented data. Source: github.com/casmlab/NPHardEval, Apache-2.0.
 % Meeting Scheduling Problem: assign each meeting to one time slot such
 % that every participant's meetings land in their own available slots
 % and never collide with each other.
