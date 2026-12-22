@@ -1,0 +1,5 @@
+(library
+ (name jsondec)
+ (libraries yojson)
+ (flags
+  (:standard -warn-error +8)))

@@ -1,0 +1,17 @@
+(test
+ (name test_core_decimal)
+ (libraries core)
+ (flags
+  (:standard -warn-error +8)))
+
+(test
+ (name test_core_decimal_qcheck)
+ (libraries core qcheck)
+ (flags
+  (:standard -warn-error +8)))
+
+(test
+ (name test_core_currency)
+ (libraries core)
+ (flags
+  (:standard -warn-error +8)))
