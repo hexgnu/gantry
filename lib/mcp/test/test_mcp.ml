@@ -339,6 +339,35 @@ let () =
   check "over-cap idempotency_key: limit named"
     (member "limit_bytes" err = `Int Factlog.max_idempotency_key_bytes)
 
+(* --- idempotency_table_full states the windowed promise ---
+   The cap is overridden to 1 (the production backstop is 1M keys; a
+   million fsynced commits is not a unit test) purely to reach the
+   error; the wording under test is the production wording. *)
+
+let () =
+  let log_path = Filename.temp_file "mcp_test_cap" ".jsonl" in
+  Sys.remove log_path;
+  let store = Factlog.open_ ~max_idempotency_entries:1 ~log_path test_config in
+  check "cap setup: first keyed assert succeeds"
+    (is_ok
+       (handle store (assert_amount_with ~extra:{|,"idempotency_key":"K1"|})));
+  let err =
+    member "error"
+      (handle store (assert_amount_with ~extra:{|,"idempotency_key":"K2"|}))
+  in
+  check "table_full: error tag"
+    (member "error" err = `String "idempotency_table_full");
+  (match member "message" err with
+  | `String m ->
+      check "table_full: message names the replay window"
+        (Factlog.contains_substring ~needle:"7 days" m)
+  | _ -> failwith "table_full: error.message missing");
+  match member "retry_instruction" err with
+  | `String r ->
+      check "table_full: retry_instruction names the window eviction"
+        (Factlog.contains_substring ~needle:"7-day window" r)
+  | _ -> failwith "table_full: retry_instruction missing"
+
 (* --- source span surfaces in get_provenance; untrusted marking --- *)
 
 let () =

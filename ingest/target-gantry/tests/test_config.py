@@ -49,6 +49,29 @@ def test_duplicate_top_level_key_is_a_startup_failure(tmp_path: Path):
 def test_removed_batch_size_key_fails_loudly_naming_it(tmp_path: Path):
     # batch_size was removed (buffering widened the crash blast-radius for
     # zero throughput); an old config carrying it must fail naming the key,
-    # not silently ignore it.
+    # not silently ignore it. records_per_transaction is its honest successor.
     with pytest.raises(ConfigError, match=r"unknown keys \['batch_size'\]"):
         load_config(write(tmp_path, json.dumps({**VALID_CONFIG, "batch_size": 100})))
+
+
+def test_records_per_transaction_defaults_to_one_and_loads_when_valid(tmp_path: Path):
+    assert load_config(write(tmp_path, json.dumps(VALID_CONFIG))).records_per_transaction == 1
+    loaded = load_config(write(tmp_path, json.dumps({**VALID_CONFIG, "records_per_transaction": 100})))
+    assert loaded.records_per_transaction == 100
+
+
+@pytest.mark.parametrize("bad", [0, -1, "100", 1.5, True])
+def test_records_per_transaction_rejects_non_positive_and_non_int(tmp_path: Path, bad):
+    with pytest.raises(ConfigError, match="records_per_transaction must be an integer >= 1"):
+        load_config(write(tmp_path, json.dumps({**VALID_CONFIG, "records_per_transaction": bad})))
+
+
+def test_tombstone_attribute_loads_and_rejects_empty(tmp_path: Path):
+    streams = {"job": {"entity_key": "TRACKOR_KEY", "tombstone_attribute": "IS_DELETED"}}
+    loaded = load_config(write(tmp_path, json.dumps({**VALID_CONFIG, "streams": streams})))
+    assert loaded.streams["job"].tombstone_attribute == "IS_DELETED"
+    assert load_config(write(tmp_path, json.dumps(VALID_CONFIG))).streams["job"].tombstone_attribute is None
+
+    streams = {"job": {"entity_key": "TRACKOR_KEY", "tombstone_attribute": ""}}
+    with pytest.raises(ConfigError, match="tombstone_attribute must be a non-empty string"):
+        load_config(write(tmp_path, json.dumps({**VALID_CONFIG, "streams": streams})))

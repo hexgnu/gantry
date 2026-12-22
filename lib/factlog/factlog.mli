@@ -33,8 +33,20 @@ type t
    tolerates exactly one kind of damage: a corrupt FINAL line (a torn
    tail from an interrupted append, never acknowledged to its caller)
    is truncated away with a stderr report; a corrupt line anywhere
-   before the end is acked data gone bad and fails the open. *)
-val open_ : log_path:string -> config -> t
+   before the end is acked data gone bad and fails the open.
+   Idempotency entries whose transaction is older than the window at
+   open time are not rebuilt (their facts still replay), so the table
+   stays bounded by one window of keyed traffic after any downtime.
+   The two optional arguments override the window/cap constants below;
+   they exist so tests can exercise expiry and the cap without a week
+   of uptime or a million commits. Production callers omit them (the
+   error messages name the default constants). *)
+val open_ :
+  ?idempotency_window_seconds:float ->
+  ?max_idempotency_entries:int ->
+  log_path:string ->
+  config ->
+  t
 
 (* Releases the log channel and file lock so the same log can be
    reopened in-process (tests, graceful restart). Durability never
@@ -48,13 +60,32 @@ val close : t -> unit
 val max_source_text_bytes : int
 val max_quote_bytes : int
 
-(* Unbounded-growth bounds: idempotency keys are capped in length (they
-   persist in every keyed log line and in memory forever) and the
-   idempotency table in size; a NEW key past the bound is refused with
-   [`Idempotency_table_full] rather than LRU-evicted, because eviction
-   would silently break the replay promise for the evicted key. *)
+(* The idempotency promise is WINDOWED: a key protects its exact payload
+   for [idempotency_window_days] after the original commit (retries
+   within the window replay the original ack byte-identically, or reject
+   on payload mismatch); past the window the key is evicted and a retry
+   is a NEW request that commits again. Keys age by their transaction's
+   commit timestamp, which is persisted on every keyed log line, so the
+   window survives restarts. [max_idempotency_entries] is a memory
+   backstop, not the working limit: a NEW key is refused with
+   [`Idempotency_table_full] only when the table is at the cap AND every
+   held key is still within the window (a real overload, never a
+   lifetime ceiling; within-window keys are never evicted, because that
+   would silently break their replay promise). Eviction is amortized:
+   an O(table) sweep runs when a new key finds the table at the cap,
+   and every [idempotency_sweep_every_n_commits] commits; never per
+   commit. Key length stays capped (keys persist in every keyed log
+   line). *)
 val max_idempotency_key_bytes : int
+val idempotency_window_days : int
+val idempotency_window_seconds : float
 val max_idempotency_entries : int
+val idempotency_sweep_every_n_commits : int
+
+(* How many idempotency keys are currently held: operational
+   observability for the windowed table, and the handle the eviction
+   tests assert on. *)
+val idempotency_entries : t -> int
 
 (* Response caps applied when the caller omits max_attributes (get_current/
    get_as_of) or max_entries (get_history): an omitted cap means these
@@ -144,12 +175,14 @@ type assert_ok = {
 
 (* Idempotency semantics (both assert functions): the key is scoped to
    (caller_identity, idempotency_key) and covers one exact raw payload
-   (the inputs as sent, plus source_text). A byte-identical retry
+   (the inputs as sent, plus source_text) for [idempotency_window_days]
+   after the original commit. Within the window a byte-identical retry
    (including after a restart: the key and a payload digest are persisted
-   in the log line) replays the original [assert_ok]. The same key
+   in the log line) replays the original [assert_ok], and the same key
    with a different payload is [`Idempotency_key_reuse], never a cached
-   ack for facts that were not committed. A different caller using the
-   same key string is simply a different key.
+   ack for facts that were not committed. PAST the window the key is
+   evicted and a retry is a NEW request: it commits again. A different
+   caller using the same key string is simply a different key.
    [`Commit_io_failure]: the log write/fsync failed; nothing was
    committed, in-memory state is unchanged, and the message carries the
    underlying I/O error. *)

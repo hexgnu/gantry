@@ -31,6 +31,11 @@ class StreamConfig:
     # property in the stream's SCHEMA message except key properties, the
     # entity_key, and the asof_property.
     properties: tuple[str, ...] | None
+    # Boolean gantry attribute asserted true for entities that vanish
+    # between full-table sweeps (ACTIVATE_VERSION diff) and back to false
+    # when they reappear. None means ACTIVATE_VERSION stays acknowledged
+    # and ignored: facts are append-only, deletions are not propagated.
+    tombstone_attribute: str | None
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,11 @@ class Config:
     gantry_schema: str
     caller_identity: str
     provenance_class: str
+    # Records per assert_facts transaction. 1 means today's one-record-
+    # one-transaction behavior, byte-identical keys included. Above 1,
+    # a batch shares one fsync and one idempotency key: one bad record
+    # rejects the whole batch's transaction and fails the run.
+    records_per_transaction: int
     streams: dict[str, StreamConfig]
 
 
@@ -83,12 +93,22 @@ def _reject_unknown_keys(obj: dict, known: frozenset[str], where: str) -> None:
         raise ConfigError(f"{where}: unknown keys {unknown} (typo? known keys: {sorted(known)})")
 
 
-# batch_size was removed deliberately: buffering records in the target only
-# widened the crash blast-radius (unflushed records lost on a crash) while
-# delivering zero throughput, since the wire is one assert_facts call per
-# record either way. Old configs carrying it fail here with the key named.
-_TOP_KEYS = frozenset({"gantry_bin", "gantry_log", "gantry_schema", "caller_identity", "provenance_class", "streams"})
-_STREAM_KEYS = frozenset({"entity_key", "asof_property", "properties"})
+# batch_size stays rejected: it was a silent buffer with per-record wire
+# calls (zero throughput, wider crash blast-radius). records_per_transaction
+# is the honest replacement: it names what the knob actually changes, the
+# number of records sharing one assert_facts transaction and one fsync.
+_TOP_KEYS = frozenset(
+    {
+        "gantry_bin",
+        "gantry_log",
+        "gantry_schema",
+        "caller_identity",
+        "provenance_class",
+        "records_per_transaction",
+        "streams",
+    }
+)
+_STREAM_KEYS = frozenset({"entity_key", "asof_property", "properties", "tombstone_attribute"})
 
 
 def _stream_config(name: str, raw: object) -> StreamConfig:
@@ -106,7 +126,15 @@ def _stream_config(name: str, raw: object) -> StreamConfig:
         if not isinstance(listed, list) or not listed or not all(isinstance(p, str) and p for p in listed):
             raise ConfigError(f"{where}: properties must be a non-empty list of property names")
         properties = tuple(listed)
-    return StreamConfig(entity_key=entity_key, asof_property=asof_property, properties=properties)
+    tombstone_attribute = None
+    if "tombstone_attribute" in raw:
+        tombstone_attribute = _require_str(raw, "tombstone_attribute", where)
+    return StreamConfig(
+        entity_key=entity_key,
+        asof_property=asof_property,
+        properties=properties,
+        tombstone_attribute=tombstone_attribute,
+    )
 
 
 def load_config(path: str) -> Config:
@@ -121,6 +149,12 @@ def load_config(path: str) -> Config:
     provenance_class = raw.get("provenance_class", "attested")
     if provenance_class not in PROVENANCE_CLASSES:
         raise ConfigError(f"provenance_class must be one of {PROVENANCE_CLASSES}, got {provenance_class!r}")
+    records_per_transaction = raw.get("records_per_transaction", 1)
+    # bool is an int subclass in Python; true would silently mean 1.
+    if isinstance(records_per_transaction, bool) or not isinstance(records_per_transaction, int):
+        raise ConfigError(f"records_per_transaction must be an integer >= 1, got {records_per_transaction!r}")
+    if records_per_transaction < 1:
+        raise ConfigError(f"records_per_transaction must be an integer >= 1, got {records_per_transaction}")
     streams_raw = raw.get("streams")
     if not isinstance(streams_raw, dict) or not streams_raw:
         raise ConfigError("streams must be a non-empty object mapping stream name to its mapping")
@@ -135,5 +169,6 @@ def load_config(path: str) -> Config:
         gantry_schema=_require_str(raw, "gantry_schema", "config"),
         caller_identity=_require_str(raw, "caller_identity", "config"),
         provenance_class=provenance_class,
+        records_per_transaction=records_per_transaction,
         streams={name: _stream_config(name, s) for name, s in streams_raw.items()},
     )

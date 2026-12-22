@@ -21,6 +21,7 @@ GANTRY_SCHEMA = {
         {"attribute": "F_NOTE", "value_kind": "string"},
         {"attribute": "CLEARANCE_FT", "value_kind": "number"},
         {"attribute": "F_FLAG", "value_kind": "boolean"},
+        {"attribute": "IS_DELETED", "value_kind": "boolean"},
     ],
     "caller_channels": [{"caller_identity": CALLER_IDENTITY, "max_provenance_class": "attested"}],
 }

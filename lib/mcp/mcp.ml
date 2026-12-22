@@ -249,14 +249,18 @@ let shared_assert_error_to_json
           ( "message",
             `String
               (Printf.sprintf
-                 "the server's idempotency table is at its limit of %d keys; \
-                  new idempotency keys are refused so existing keys keep their \
-                  replay guarantee"
-                 Factlog.max_idempotency_entries) );
+                 "the server already holds %d idempotency keys committed \
+                  within the last %d days (the replay window); more keyed \
+                  requests than that in one window is an overload, so new keys \
+                  are refused until existing keys age past the window"
+                 Factlog.max_idempotency_entries Factlog.idempotency_window_days)
+          );
           ( "retry_instruction",
             `String
-              "resubmit without an idempotency_key, or have the operator \
-               compact/rotate the transaction log" );
+              (Printf.sprintf
+                 "resubmit without an idempotency_key, or retry later: keys \
+                  older than the %d-day window are evicted automatically"
+                 Factlog.idempotency_window_days) );
         ]
   | `Source_text_too_long
       ({ limit_bytes; length_bytes } : Factlog.length_violation) ->

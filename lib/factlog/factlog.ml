@@ -55,14 +55,17 @@ and asserted_fact = {
 }
 
 (* What an idempotency key protects: one exact raw request payload from
-   one caller. [payload_digest] fingerprints the facts exactly as sent
-   plus the shared source_text; a retry with the same (caller, key) and
-   the same digest replays [cached_ok], the same key with a DIFFERENT
-   digest is a caller bug surfaced as [`Idempotency_key_reuse], never
-   a silently-returned ack for facts that were not committed. Both the
-   key and the digest are persisted in the transaction's log line so
-   the table survives a restart; without that, a restart followed by a
-   retry would mint a duplicate transaction. *)
+   one caller, for a bounded WINDOW after the original commit (see
+   idempotency_window_seconds below). [payload_digest] fingerprints the
+   facts exactly as sent plus the shared source_text; within the window
+   a retry with the same (caller, key) and the same digest replays
+   [cached_ok], the same key with a DIFFERENT digest is a caller bug
+   surfaced as [`Idempotency_key_reuse], never a silently-returned ack
+   for facts that were not committed. Past the window the key is
+   evicted and a retry is a NEW request. Both the key and the digest
+   are persisted in the transaction's log line so the table survives a
+   restart; a key's age is the transaction's own commit timestamp
+   (already on every log line), so no second timestamp is stored. *)
 type idempotency_claim = { key : string; payload_digest : string }
 type idempotency_entry = { cached_ok : assert_ok; claimed_digest : string }
 
@@ -74,7 +77,14 @@ type t = {
   schema : (string, attribute_schema_entry) Hashtbl.t;
   channels : (string, Core.provenance_class) Hashtbl.t;
   idempotency : (string * string, idempotency_entry) Hashtbl.t;
-      (* (caller_identity, key) *)
+  (* (caller_identity, key) *)
+  (* Per-store copies of idempotency_window_seconds /
+     max_idempotency_entries: the module constants are the production
+     values; open_'s optional overrides exist so tests can exercise the
+     window/cap without a week of uptime or a million fsynced commits. *)
+  idempotency_window : float;
+  idempotency_cap : int;
+  mutable commits_until_idempotency_sweep : int;
   schema_version : string;
   mutable log_oc : out_channel;
   (* entity -> set of attributes ever asserted for it. Maintained by
@@ -100,14 +110,50 @@ let max_source_text_bytes = 64 * 1024
 let max_quote_bytes = 8 * 1024
 
 (* Unbounded-growth bounds. The key cap keeps a single key from being
-   a storage vector (keys live in every keyed log line and in memory
-   forever); the table cap is a simple refusal rather than an LRU
-   because eviction would silently break the idempotency promise for
-   the evicted key (a retry would re-commit), and 100k keyed
-   transactions is far past any current workload; when it's hit, the
-   operator needs to know, not have keys quietly forgotten. *)
+   a storage vector (keys live in every keyed log line and, within the
+   window below, in memory). The idempotency PROMISE is windowed, not
+   lifetime: a key protects its payload for [idempotency_window_days]
+   after the original commit; past that, the key is evicted and a retry
+   is a NEW request that commits again. (The earlier design refused all
+   eviction and capped the table at 100k keys for the life of the log,
+   which a proven 300k-record ordinary ingest exhausted at key
+   100,000.) [max_idempotency_entries] is therefore a memory backstop,
+   not the working limit: hitting it means more than that many keyed
+   transactions within ONE window, a real overload worth a hard error,
+   never a lifetime ceiling. *)
 let max_idempotency_key_bytes = 256
-let max_idempotency_entries = 100_000
+let idempotency_window_days = 7
+
+let idempotency_window_seconds =
+  float_of_int (idempotency_window_days * 24 * 60 * 60)
+
+let max_idempotency_entries = 1_000_000
+
+(* Eviction amortization: expired keys are swept in O(table) passes,
+   never scanned per commit. A sweep runs (a) when a NEW key finds the
+   table at the cap (either it frees room or proves a real overload),
+   and (b) every [idempotency_sweep_every_n_commits] commits, which
+   keeps the steady-state table proportional to one window of keyed
+   traffic instead of drifting up to the backstop cap. *)
+let idempotency_sweep_every_n_commits = 1024
+
+(* THE window comparison, shared by every site that ages a key (lookup,
+   sweep, open-time rebuild) so the three can never disagree on the
+   boundary. [committed] is the key's transaction commit timestamp. *)
+let idempotency_expired (t : t) ~(committed : float) ~(now : float) : bool =
+  now -. committed > t.idempotency_window
+
+let evict_expired_idempotency (t : t) ~(now : float) : unit =
+  Hashtbl.filter_map_inplace
+    (fun _ (entry : idempotency_entry) ->
+      if idempotency_expired t ~committed:entry.cached_ok.timestamp ~now then
+        None
+      else Some entry)
+    t.idempotency
+
+(* Observability for the windowed table (and the direct handle the
+   eviction tests assert on): how many keys are currently held. *)
+let idempotency_entries (t : t) : int = Hashtbl.length t.idempotency
 
 (* Server-side response caps applied when the caller omits
    max_attributes/max_entries: an omitted cap means these defaults,
@@ -319,8 +365,9 @@ exception Corrupt_line of string
    (replay_log's final-line case) never sees a half-applied line.
    Messages name the entity/attribute and the exact reason (e.g. a
    value spelling the current decimal parser rejects) so an operator
-   can find and fix the offending record. *)
-let parse_and_apply_line (t : t) (line : string) : unit =
+   can find and fix the offending record. [opened_at] is the single
+   instant the whole replay ages idempotency keys against; see open_. *)
+let parse_and_apply_line (t : t) ~(opened_at : float) (line : string) : unit =
   let corrupt msg = raise (Corrupt_line msg) in
   let json =
     try Yojson.Safe.from_string line with Yojson.Json_error msg -> corrupt msg
@@ -467,23 +514,37 @@ let parse_and_apply_line (t : t) (line : string) : unit =
             rows;
           Option.iter
             (fun (c : idempotency_claim) ->
-              let cached_ok =
-                {
-                  transaction_id = tx_id;
-                  timestamp;
-                  facts =
-                    List.map
-                      (fun ((e, a, r) : string * string * fact_row) ->
-                        {
-                          af_entity = e;
-                          af_attribute = a;
-                          af_effective_provenance_class = r.provenance_class;
-                        })
-                      rows;
-                }
-              in
-              Hashtbl.replace t.idempotency (caller_identity, c.key)
-                { cached_ok; claimed_digest = c.payload_digest })
+              (* Keys older than the window are not rebuilt, so the
+                 table stays bounded by one window of keyed traffic even
+                 after long downtime. The transaction's own facts always
+                 replay; only its idempotency entry is skipped.
+                 Determinism caveat: [opened_at] is taken once at open_,
+                 so the rebuilt window is a deterministic function of the
+                 log's timestamps plus that single instant, and two opens
+                 at different times legitimately rebuild different
+                 windows. That IS the windowed-promise semantics
+                 (a retry after the window is a new request), not
+                 corruption. *)
+              if idempotency_expired t ~committed:timestamp ~now:opened_at then
+                ()
+              else
+                let cached_ok =
+                  {
+                    transaction_id = tx_id;
+                    timestamp;
+                    facts =
+                      List.map
+                        (fun ((e, a, r) : string * string * fact_row) ->
+                          {
+                            af_entity = e;
+                            af_attribute = a;
+                            af_effective_provenance_class = r.provenance_class;
+                          })
+                        rows;
+                  }
+                in
+                Hashtbl.replace t.idempotency (caller_identity, c.key)
+                  { cached_ok; claimed_digest = c.payload_digest })
             idempotency
       | _ -> corrupt "transaction line is missing a required field")
   | _ -> corrupt "transaction line must be a JSON object"
@@ -498,7 +559,7 @@ let parse_and_apply_line (t : t) (line : string) : unit =
    instead of bricking every restart until someone hand-edits the log.
    A corrupt line anywhere BEFORE the end is real corruption of acked
    data and stays fatal. *)
-let replay_log (t : t) (log_path : string) : unit =
+let replay_log (t : t) ~(opened_at : float) (log_path : string) : unit =
   if Sys.file_exists log_path then begin
     let ic = open_in_bin log_path in
     let all_lines =
@@ -524,7 +585,7 @@ let replay_log (t : t) (log_path : string) : unit =
     let last_index = List.length entries - 1 in
     List.iteri
       (fun idx (line_no, offset, line) ->
-        try parse_and_apply_line t line
+        try parse_and_apply_line t ~opened_at line
         with Corrupt_line msg ->
           if idx = last_index then begin
             Printf.eprintf
@@ -544,7 +605,9 @@ let replay_log (t : t) (log_path : string) : unit =
       entries
   end
 
-let open_ ~(log_path : string) (cfg : config) : t =
+let open_ ?(idempotency_window_seconds = idempotency_window_seconds)
+    ?(max_idempotency_entries = max_idempotency_entries) ~(log_path : string)
+    (cfg : config) : t =
   let t =
     {
       facts = Hashtbl.create 256;
@@ -553,6 +616,9 @@ let open_ ~(log_path : string) (cfg : config) : t =
       schema = Hashtbl.create 64;
       channels = Hashtbl.create 64;
       idempotency = Hashtbl.create 64;
+      idempotency_window = idempotency_window_seconds;
+      idempotency_cap = max_idempotency_entries;
+      commits_until_idempotency_sweep = idempotency_sweep_every_n_commits;
       schema_version = cfg.schema_version;
       log_oc = stdout (* replaced below *);
       entity_index = Hashtbl.create 256;
@@ -628,7 +694,10 @@ let open_ ~(log_path : string) (cfg : config) : t =
      failwith
        (Printf.sprintf "%s is already locked by another factlog process"
           log_path));
-  (try replay_log t log_path
+  (* [opened_at] once for the whole replay: every log line's idempotency
+     entry is aged against the same instant, so one open rebuilds one
+     consistent window. *)
+  (try replay_log t ~opened_at:(Unix.gettimeofday ()) log_path
    with e ->
      (* Don't leak the channel (and with it the lock) into an embedder
         that catches the corrupt-log failure and keeps running. *)
@@ -960,6 +1029,14 @@ let commit (t : t) ~(caller_identity : string) ~(now : float)
   | exception e -> Error (Printexc.to_string e)
   | () ->
       apply_transaction t tx_id tx rows;
+      (* Amortized expiry sweep (never a per-commit O(table) scan): one
+         countdown across all commits, keyed or not, so a long-running
+         server sheds expired keys even when traffic stops using them. *)
+      t.commits_until_idempotency_sweep <- t.commits_until_idempotency_sweep - 1;
+      if t.commits_until_idempotency_sweep <= 0 then begin
+        evict_expired_idempotency t ~now:timestamp;
+        t.commits_until_idempotency_sweep <- idempotency_sweep_every_n_commits
+      end;
       Ok
         {
           transaction_id = tx_id;
@@ -1009,6 +1086,7 @@ let assert_facts (t : t) ~(caller_identity : string)
                    length_bytes = String.length st;
                  })
         | _ -> (
+            let now = Unix.gettimeofday () in
             let claim =
               Option.map
                 (fun key ->
@@ -1017,74 +1095,93 @@ let assert_facts (t : t) ~(caller_identity : string)
             in
             let prior =
               Option.bind claim (fun c ->
-                  Option.map
-                    (fun e -> (c, e))
-                    (Hashtbl.find_opt t.idempotency (caller_identity, c.key)))
+                  match
+                    Hashtbl.find_opt t.idempotency (caller_identity, c.key)
+                  with
+                  | Some entry
+                    when idempotency_expired t
+                           ~committed:entry.cached_ok.timestamp ~now ->
+                      (* The windowed promise has ended for this key: a
+                         retry past the window is a NEW request, whatever
+                         its payload. Drop the stale entry (don't wait for
+                         a sweep) and fall through to commit again. *)
+                      Hashtbl.remove t.idempotency (caller_identity, c.key);
+                      None
+                  | found -> Option.map (fun e -> (c, e)) found)
             in
             match prior with
             | Some (c, entry) ->
-                (* Same caller + same key: a byte-identical retry replays the
+                (* Same caller + same key within the window: a
+               byte-identical retry replays the
                original ack; a different payload is a bug on the caller's
                side and must never receive an ack for facts that were not
                committed. *)
                 if entry.claimed_digest = c.payload_digest then
                   Ok entry.cached_ok
                 else Error `Idempotency_key_reuse
-            (* A NEW key past the table bound is refused outright: an LRU
-           would silently break the idempotency promise for whichever
-           key it evicted (that key's retry would re-commit), so the
-           honest simple bound is to refuse and tell the operator.
-           Replayed keys are exempt: they are already-committed
-           history, not growth. *)
-            | None
-              when claim <> None
-                   && Hashtbl.length t.idempotency >= max_idempotency_entries ->
-                Error `Idempotency_table_full
             | None -> (
-                let caller_max = channel_max t caller_identity in
-                let results =
-                  List.mapi
-                    (fun i input ->
-                      (i, validate_one t ~caller_max ~source_text input, input))
-                    inputs
-                in
-                let errors =
-                  List.filter_map
-                    (fun (i, r, _) ->
-                      match r with Error e -> Some (i, e) | Ok _ -> None)
-                    results
-                in
-                let errors =
-                  List.stable_sort
-                    (fun ((a, _) : int * assert_error) (b, _) -> compare a b)
-                    (errors @ duplicate_errors inputs)
-                in
-                if errors <> [] then Error (`Facts errors)
+                (* A NEW key against a full table first sweeps expired
+                   keys (within-window keys are never evicted: that
+                   would silently break their replay promise). Refusal
+                   survives only when every held key is still inside the
+                   window: more than [t.idempotency_cap] keyed
+                   transactions in one window is a real overload worth a
+                   hard error, not a lifetime ceiling. Replayed keys are
+                   exempt from the cap: they are already-committed
+                   history, not growth. *)
+                if
+                  claim <> None
+                  && Hashtbl.length t.idempotency >= t.idempotency_cap
+                then evict_expired_idempotency t ~now;
+                if
+                  claim <> None
+                  && Hashtbl.length t.idempotency >= t.idempotency_cap
+                then Error `Idempotency_table_full
                 else
-                  let validated =
-                    List.map
-                      (fun (_, r, input) ->
-                        match r with
-                        | Ok row -> (input.entity, input.attribute, row)
-                        | Error _ -> assert false)
+                  let caller_max = channel_max t caller_identity in
+                  let results =
+                    List.mapi
+                      (fun i input ->
+                        (i, validate_one t ~caller_max ~source_text input, input))
+                      inputs
+                  in
+                  let errors =
+                    List.filter_map
+                      (fun (i, r, _) ->
+                        match r with Error e -> Some (i, e) | Ok _ -> None)
                       results
                   in
-                  let now = Unix.gettimeofday () in
-                  match
-                    commit t ~caller_identity ~now ~source_text
-                      ~idempotency:claim validated
-                  with
-                  | Error msg -> Error (`Commit_io_failure msg)
-                  | Ok ok ->
-                      Option.iter
-                        (fun (c : idempotency_claim) ->
-                          Hashtbl.replace t.idempotency (caller_identity, c.key)
-                            {
-                              cached_ok = ok;
-                              claimed_digest = c.payload_digest;
-                            })
-                        claim;
-                      Ok ok)))
+                  let errors =
+                    List.stable_sort
+                      (fun ((a, _) : int * assert_error) (b, _) -> compare a b)
+                      (errors @ duplicate_errors inputs)
+                  in
+                  if errors <> [] then Error (`Facts errors)
+                  else
+                    let validated =
+                      List.map
+                        (fun (_, r, input) ->
+                          match r with
+                          | Ok row -> (input.entity, input.attribute, row)
+                          | Error _ -> assert false)
+                        results
+                    in
+                    match
+                      commit t ~caller_identity ~now ~source_text
+                        ~idempotency:claim validated
+                    with
+                    | Error msg -> Error (`Commit_io_failure msg)
+                    | Ok ok ->
+                        Option.iter
+                          (fun (c : idempotency_claim) ->
+                            Hashtbl.replace t.idempotency
+                              (caller_identity, c.key)
+                              {
+                                cached_ok = ok;
+                                claimed_digest = c.payload_digest;
+                              })
+                          claim;
+                        Ok ok)))
 
 let assert_fact (t : t) ~(caller_identity : string)
     ~(idempotency_key : string option) ~(source_text : string option)

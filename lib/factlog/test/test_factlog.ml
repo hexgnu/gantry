@@ -5,8 +5,9 @@
 
 open Testkit
 
-let store_at (log_path : string) : Factlog.t =
-  Factlog.open_ ~log_path
+let store_at ?idempotency_window_seconds ?max_idempotency_entries
+    (log_path : string) : Factlog.t =
+  Factlog.open_ ?idempotency_window_seconds ?max_idempotency_entries ~log_path
     Factlog.
       {
         schema_version = "test";
@@ -261,6 +262,8 @@ let () =
   (* Restart: the idempotency table must be rebuilt from the log. *)
   Factlog.close store;
   let store2 = store_at log_path in
+  check "within-window keys are rebuilt at open"
+    (Factlog.idempotency_entries store2 = 2);
   (match
      assert_with_key store2 ~caller:"tester" ~key:"K"
        (num_input ~entity:"inv" "1")
@@ -484,6 +487,195 @@ let () =
           (fun l -> String.trim l <> "")
           (String.split_on_char '\n' (read_file log_path)))
     = 1)
+
+(* --- windowed idempotency: expiry, eviction, the memory backstop --- *)
+
+(* Rewrite every line's commit timestamp to [timestamp]: manufactures a
+   log whose keyed transactions are older than the idempotency window.
+   Commit clamps timestamps monotonically, so an old-timestamped keyed
+   line can only be built by hand, the same way the replay tests above
+   hand-build torn lines. *)
+let backdate_log (log_path : string) ~(timestamp : float) : unit =
+  let lines =
+    List.filter
+      (fun l -> String.trim l <> "")
+      (String.split_on_char '\n' (read_file log_path))
+  in
+  let oc = open_out_bin log_path in
+  List.iter
+    (fun line ->
+      match Yojson.Safe.from_string line with
+      | `Assoc fields ->
+          let fields =
+            List.map
+              (fun (k, v) ->
+                if k = "timestamp" then (k, `Float timestamp) else (k, v))
+              fields
+          in
+          output_string oc (Yojson.Safe.to_string (`Assoc fields) ^ "\n")
+      | _ -> failwith "backdate_log: expected a JSON object line")
+    lines;
+  close_out oc
+
+(* A key older than the window: skipped at open, and a retry is a NEW
+   request that commits again (the windowed promise, stated honestly). *)
+let () =
+  let log_path = fresh_log_path () in
+  let store = store_at log_path in
+  let tx1 =
+    match
+      assert_with_key store ~caller:"tester" ~key:"K"
+        (num_input ~entity:"inv" "1")
+    with
+    | Ok ok -> ok.transaction_id
+    | Error _ -> failwith "windowed: first keyed assert must succeed"
+  in
+  Factlog.close store;
+  backdate_log log_path
+    ~timestamp:
+      (Unix.gettimeofday () -. Factlog.idempotency_window_seconds -. 3600.0);
+  let store2 = store_at log_path in
+  check "open_ skips keys older than the window on rebuild"
+    (Factlog.idempotency_entries store2 = 0);
+  check "the expired transaction's facts still replay"
+    (history_length store2 ~entity:"inv" = 1);
+  (match
+     assert_with_key store2 ~caller:"tester" ~key:"K"
+       (num_input ~entity:"inv" "1")
+   with
+  | Ok ok ->
+      check "a byte-identical retry past the window mints a NEW transaction"
+        (ok.transaction_id <> tx1)
+  | Error _ ->
+      failwith "a byte-identical retry past the window must commit anew");
+  check "the past-window retry actually committed"
+    (history_length store2 ~entity:"inv" = 2);
+  Factlog.close store2
+
+(* In-process expiry at lookup: the entry is still in the table (no
+   sweep has run), but the window has passed, so even a DIFFERENT
+   payload under the same key is a new request, never
+   `Idempotency_key_reuse` from beyond the window. *)
+let () =
+  let store = store_at ~idempotency_window_seconds:0.05 (fresh_log_path ()) in
+  let tx1 =
+    match
+      assert_with_key store ~caller:"tester" ~key:"K"
+        (num_input ~entity:"inv" "1")
+    with
+    | Ok ok -> ok.transaction_id
+    | Error _ -> failwith "lookup-expiry: first keyed assert must succeed"
+  in
+  Unix.sleepf 0.1;
+  (match
+     assert_with_key store ~caller:"tester" ~key:"K"
+       (num_input ~entity:"inv" "2")
+   with
+  | Ok ok ->
+      check "a different payload past the window commits a new transaction"
+        (ok.transaction_id <> tx1)
+  | Error `Idempotency_key_reuse ->
+      failwith "a key past the window must not reject as key reuse"
+  | Error _ -> failwith "a key past the window must commit a new transaction");
+  check "the stale entry was replaced by the new commit's entry"
+    (Factlog.idempotency_entries store = 1);
+  check "both transactions are in history"
+    (history_length store ~entity:"inv" = 2);
+  Factlog.close store
+
+(* At the cap, a new key sweeps EXPIRED keys only: fresh keys keep their
+   replay promise through the sweep. *)
+let () =
+  let store =
+    store_at ~idempotency_window_seconds:0.5 ~max_idempotency_entries:3
+      (fresh_log_path ())
+  in
+  let keyed key entity =
+    match
+      assert_with_key store ~caller:"tester" ~key (num_input ~entity "1")
+    with
+    | Ok ok -> ok.transaction_id
+    | Error _ -> failwith "at-cap sweep: keyed assert must succeed"
+  in
+  let _k1 = keyed "K1" "e1" in
+  let _k2 = keyed "K2" "e2" in
+  Unix.sleepf 0.75 (* K1/K2 age past the 0.5s window *);
+  let k3 = keyed "K3" "e3" in
+  check "below the cap nothing is swept yet"
+    (Factlog.idempotency_entries store = 3);
+  let _k4 = keyed "K4" "e4" (* at cap: must evict K1/K2, then insert *) in
+  check "at-cap insert evicts only the expired keys"
+    (Factlog.idempotency_entries store = 2);
+  (match
+     assert_with_key store ~caller:"tester" ~key:"K3"
+       (num_input ~entity:"e3" "1")
+   with
+  | Ok ok ->
+      check "a fresh key keeps its replay promise through the sweep"
+        (ok.transaction_id = k3)
+  | Error _ -> failwith "a fresh key must still replay after the sweep");
+  Factlog.close store
+
+(* At the cap with every key fresh: the hard error survives, now meaning
+   "more than cap keys within one window", a real overload. *)
+let () =
+  let store = store_at ~max_idempotency_entries:2 (fresh_log_path ()) in
+  let keyed key entity =
+    match
+      assert_with_key store ~caller:"tester" ~key (num_input ~entity "1")
+    with
+    | Ok ok -> ok.transaction_id
+    | Error _ -> failwith "backstop: keyed assert must succeed"
+  in
+  let k1 = keyed "K1" "e1" in
+  let _k2 = keyed "K2" "e2" in
+  (match
+     assert_with_key store ~caller:"tester" ~key:"K3"
+       (num_input ~entity:"e3" "1")
+   with
+  | Error `Idempotency_table_full -> ()
+  | Ok _ -> failwith "at-cap with every key fresh must refuse a new key"
+  | Error _ ->
+      failwith "at-cap with every key fresh must be `Idempotency_table_full`");
+  check "the refused call committed nothing"
+    (history_length store ~entity:"e3" = 0);
+  (* Replayed keys and unkeyed calls are exempt from the cap. *)
+  (match
+     assert_with_key store ~caller:"tester" ~key:"K1"
+       (num_input ~entity:"e1" "1")
+   with
+  | Ok ok ->
+      check "replaying an existing key is exempt from the cap"
+        (ok.transaction_id = k1)
+  | Error _ -> failwith "a keyed replay must succeed at the cap");
+  (match
+     Factlog.assert_fact store ~caller_identity:"tester" ~idempotency_key:None
+       ~source_text:None
+       (num_input ~entity:"e4" "1")
+   with
+  | Ok _ -> ()
+  | Error _ -> failwith "an unkeyed assert must succeed at the cap");
+  Factlog.close store
+
+(* The amortized sweep: expired keys are dropped by ordinary commit
+   traffic, without any at-cap pressure. *)
+let () =
+  let store = store_at ~idempotency_window_seconds:0.05 (fresh_log_path ()) in
+  (match
+     assert_with_key store ~caller:"tester" ~key:"K"
+       (num_input ~entity:"inv" "1")
+   with
+  | Ok _ -> ()
+  | Error _ -> failwith "amortized sweep: keyed assert must succeed");
+  Unix.sleepf 0.1;
+  check "before the sweep the expired key is still held"
+    (Factlog.idempotency_entries store = 1);
+  for _ = 1 to Factlog.idempotency_sweep_every_n_commits do
+    ignore (assert_amount store 1)
+  done;
+  check "the amortized sweep drops expired keys"
+    (Factlog.idempotency_entries store = 0);
+  Factlog.close store
 
 (* --- substring scan: correctness against a String.sub reference, and the DoS timing --- *)
 

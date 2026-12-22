@@ -1,6 +1,8 @@
-"""The Singer message loop: SCHEMA registers a stream mapping, RECORD becomes
-one assert_facts transaction, STATE is echoed to stdout only after every
-record before it has been acked.
+"""The Singer message loop: SCHEMA registers a stream mapping, RECORD joins
+the current batch (records_per_transaction of them share one assert_facts
+transaction; the default of 1 is today's one-record-one-transaction wire,
+byte for byte), STATE is echoed to stdout only after every record before it
+has been acked.
 
 Singer's contract is that an emitted STATE means everything before it is
 durable; gantry fsyncs the transaction log before acking, so the echo here
@@ -71,6 +73,45 @@ def idempotency_key(
     return hashlib.sha256(payload.encode()).hexdigest()[:32]
 
 
+@dataclass(frozen=True)
+class BufferedRecord:
+    """One mapped RECORD waiting in the current batch. wire_facts is the
+    attribute-sorted sequence both the wire facts array and the idempotency
+    key are built from; keeping them one value is what makes a replayed batch
+    byte-identical."""
+
+    stream: str
+    entity: str
+    wire_facts: tuple[tuple[str, str | int | bool], ...]
+    asof: float | None
+
+
+def batch_idempotency_key(records: list[BufferedRecord]) -> str:
+    """Deterministic over the whole batch's canonical content, so a rerun of
+    the same tap output replays every batch. A single-record batch keeps the
+    exact per-record key: logs written before batching landed (and any run at
+    records_per_transaction 1) replay instead of re-minting transactions."""
+    if len(records) == 1:
+        record = records[0]
+        return idempotency_key(record.stream, record.entity, list(record.wire_facts), record.asof)
+    payload = json.dumps(
+        [[r.stream, r.entity, r.wire_facts, r.asof] for r in records],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:32]
+
+
+def tombstone_idempotency_key(stream: str, entity: str, attribute: str, *, value: bool, version: object) -> str:
+    """Deterministic per (stream, entity, tombstone flip, sweep version): a
+    re-run of the same sweep plus its ACTIVATE_VERSION replays the original
+    tombstone transactions, while the next sweep's version mints fresh keys."""
+    payload = json.dumps(
+        {"stream": stream, "entity": entity, "tombstone": [attribute, value], "version": version},
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:32]
+
+
 def _schema_property_is_scalar(spec: dict) -> bool:
     # A tap property type may be a bare string or a list with "null". Only
     # scalar-typed properties can become facts; object/array-typed ones
@@ -109,6 +150,16 @@ class Target:
         self.streams: dict[str, StreamState] = {}
         self.records_durable = 0
         self.gantry_attributes: frozenset[str] = frozenset()
+        self.gantry_value_kinds: dict[str, str] = {}
+        self.buffer: list[BufferedRecord] = []
+        # (entity, attribute) pairs already in the buffer: gantry rejects a
+        # batch naming one pair twice (duplicate_in_batch), so a record whose
+        # pairs intersect forces a flush first.
+        self.buffered_pairs: set[tuple[str, str]] = set()
+        # Entity ids seen this sweep, per tombstoning stream: one string per
+        # record, fine at the 100k records the idempotency table caps a log
+        # at anyway. Non-tombstoning streams are never tracked.
+        self.swept: dict[str, set[str]] = {}
 
     def validate_startup(self) -> None:
         """The catalog-vs-schema handshake: every attribute this run could
@@ -116,7 +167,8 @@ class Target:
         be able to carry the configured provenance class, before any record
         is read. Mismatches are listed all at once, not one per crash."""
         result = self.client.call("describe_schema", {"caller_identity": self.config.caller_identity})
-        self.gantry_attributes = frozenset(a["attribute"] for a in result["attributes"])
+        self.gantry_value_kinds = {a["attribute"]: a["value_kind"] for a in result["attributes"]}
+        self.gantry_attributes = frozenset(self.gantry_value_kinds)
         gaps = []
         ceiling = result["caller_channel_max_provenance_class"]
         effective = min(self.config.provenance_class, ceiling, key=PC_RANK.__getitem__)
@@ -136,6 +188,18 @@ class Target:
             for prop in stream_config.properties or ()
             if prop not in self.gantry_attributes
         )
+        for name, stream_config in self.config.streams.items():
+            tombstone = stream_config.tombstone_attribute
+            if tombstone is None:
+                continue
+            kind = self.gantry_value_kinds.get(tombstone)
+            if kind is None:
+                gaps.append(f"stream {name}: tombstone_attribute {tombstone!r} is not in gantry's attribute schema")
+            elif kind != "boolean":
+                gaps.append(
+                    f"stream {name}: tombstone_attribute {tombstone!r} has value_kind {kind!r}; "
+                    f"a tombstone must be a boolean attribute"
+                )
         if gaps:
             raise TargetError("startup validation failed:\n  " + "\n  ".join(gaps))
 
@@ -153,9 +217,10 @@ class Target:
             elif msg_type == "RECORD":
                 self._handle_record(msg)
             elif msg_type == "STATE":
-                # Every record before this line was asserted and acked (one
-                # wire call per record, acked means fsynced), so the echo's
-                # durability promise holds with no flush step.
+                # The covering batch is flushed first, so every record before
+                # this line is asserted and acked (acked means fsynced) and
+                # the echo's durability promise holds.
+                self._flush()
                 try:
                     self.out.write(raw if raw.endswith("\n") else raw + "\n")
                     self.out.flush()
@@ -164,13 +229,13 @@ class Target:
                         f"stdout closed by consumer; {self.records_durable} records already durable"
                     ) from exc
             elif msg_type == "ACTIVATE_VERSION":
-                # Facts are append-only here, so version-based deletion has no
-                # meaning to apply: a trackor deleted upstream keeps its last
-                # facts current (README, Guarantees and limits).
-                _note(f"ACTIVATE_VERSION for stream {msg.get('stream')!r} acknowledged and ignored")
+                self._handle_activate_version(msg)
             else:
                 # Singer taps may emit types a target doesn't handle.
                 _note(f"ignoring unhandled message type {msg_type!r}")
+        # EOF: a tap whose output ends mid-batch (no trailing STATE) still
+        # gets every record durable or the run fails naming the batch.
+        self._flush()
 
     def _handle_schema(self, msg: dict) -> None:
         stream = str(_require(msg, "stream", "SCHEMA"))
@@ -236,6 +301,10 @@ class Target:
                 f"such keys are rejected, never escaped"
             )
         entity = f"{stream.lower()}:{key_text}"
+        if state.config.tombstone_attribute is not None:
+            # Sighted, not asserted: an all-null record still proves the
+            # entity exists upstream, so it must not be tombstoned.
+            self.swept.setdefault(stream, set()).add(entity)
         asof = self._record_asof(state, record, stream, entity)
         facts = self._record_facts(state, record, stream, entity)
         if not facts:
@@ -245,37 +314,138 @@ class Target:
         # One attribute-sorted sequence drives both the wire facts array and
         # the idempotency key, so a SCHEMA that lists the same properties in
         # a different order still replays byte-identically.
-        wire_facts = sorted(facts.items())
+        wire_facts = tuple(sorted(facts.items()))
+        pairs = {(entity, attribute) for attribute, _ in wire_facts}
+        if pairs & self.buffered_pairs:
+            # gantry rejects a batch naming one (entity, attribute) twice
+            # (duplicate_in_batch), so an upstream re-emit of an entity inside
+            # the batching window becomes two transactions, flushed in input
+            # order: supersession per (entity, attribute) is unaffected.
+            self._flush()
+        self.buffer.append(BufferedRecord(stream=stream, entity=entity, wire_facts=wire_facts, asof=asof))
+        self.buffered_pairs |= pairs
+        if len(self.buffer) >= self.config.records_per_transaction:
+            self._flush()
+
+    def _flush(self) -> None:
+        """Commit the buffered batch as ONE assert_facts transaction: one
+        entity snapshot per record, all of them superseding atomically (a
+        time-travel read never sees half a batch) under one fsync. The ack
+        means fsynced. An idempotent replay (same key, byte-identical
+        payload) answers ok with the original transaction, indistinguishable
+        from success, exactly what a re-run of the same tap output should be.
+        Any ok:false is fatal and rejects the whole batch: a target must not
+        drop records silently."""
+        if not self.buffer:
+            return
         fact_entries = []
-        for attribute, value in wire_facts:
-            entry: dict[str, object] = {
-                "entity": entity,
-                "attribute": attribute,
-                "value": value,
-                "provenance_class": self.config.provenance_class,
-            }
-            if asof is not None:
-                entry["asof"] = asof
-            fact_entries.append(entry)
+        for buffered in self.buffer:
+            for attribute, value in buffered.wire_facts:
+                entry: dict[str, object] = {
+                    "entity": buffered.entity,
+                    "attribute": attribute,
+                    "value": value,
+                    "provenance_class": self.config.provenance_class,
+                }
+                if buffered.asof is not None:
+                    entry["asof"] = buffered.asof
+                fact_entries.append(entry)
         params = {
             "caller_identity": self.config.caller_identity,
-            "idempotency_key": idempotency_key(stream, entity, wire_facts, asof),
+            "idempotency_key": batch_idempotency_key(self.buffer),
             "facts": fact_entries,
         }
-        # One assert_facts call per record, immediately: one record is one
-        # entity snapshot, and committing it as one transaction keeps
-        # supersession atomic (a time-travel read never sees half a record).
-        # The ack means fsynced. An idempotent replay (same key, identical
-        # payload) answers ok with the original transaction,
-        # indistinguishable from success, exactly what a re-run of the same
-        # tap output should be. Any ok:false is fatal: a target must not drop
-        # records silently. There is no buffering: it would only widen the
-        # crash blast-radius while still costing one wire call per record.
         try:
             self.client.call("assert_facts", params)
         except GantryToolError as exc:
-            raise TargetError(f"record for entity {entity} rejected: {exc}") from exc
-        self.records_durable += 1
+            if len(self.buffer) == 1:
+                raise TargetError(f"record for entity {self.buffer[0].entity} rejected: {exc}") from exc
+            entities = ", ".join(dict.fromkeys(b.entity for b in self.buffer))
+            raise TargetError(
+                f"batch of {len(self.buffer)} records rejected whole (entities {entities}): {exc}"
+            ) from exc
+        self.records_durable += len(self.buffer)
+        self.buffer.clear()
+        self.buffered_pairs.clear()
+
+    def _handle_activate_version(self, msg: dict) -> None:
+        stream = str(_require(msg, "stream", "ACTIVATE_VERSION"))
+        # Flush first: the diff below must run against a fully committed
+        # sweep, and a batch that gantry would reject must fail the run
+        # before any tombstone is written.
+        self._flush()
+        stream_config = self.config.streams.get(stream)
+        if stream_config is None or stream_config.tombstone_attribute is None:
+            # Facts are append-only here, so version-based deletion has no
+            # meaning to apply: a trackor deleted upstream keeps its last
+            # facts current (README, Guarantees and limits).
+            _note(f"ACTIVATE_VERSION for stream {stream!r} acknowledged and ignored")
+            return
+        tombstone = stream_config.tombstone_attribute
+        version = _require(msg, "version", "ACTIVATE_VERSION")
+        prefix = f"{stream.lower()}:"
+        swept = self.swept.get(stream, set())
+        existing = self._all_entities(stream, prefix, tombstone_filter=None)
+        tombstoned = self._all_entities(stream, prefix, tombstone_filter=tombstone)
+        # Already-tombstoned entities stay vanished silently: re-asserting
+        # true every sweep would mint a transaction per sweep for no change.
+        vanished = sorted(existing - swept - tombstoned)
+        for entity in vanished:
+            self._assert_tombstone(stream, entity, tombstone, value=True, version=version)
+        cleared = 0
+        for entity in sorted(swept & tombstoned):
+            # Candidates are rare (only previously-tombstoned entities that
+            # reappeared), so one get_current read each is cheap; it confirms
+            # the CURRENT value really is true before superseding it, so a
+            # re-run of this sweep asserts nothing the second time.
+            current = self.client.call("get_current", {"entity": entity, "attributes": [tombstone]})
+            view = current["attributes"].get(tombstone)
+            if view is not None and view["value"] is True:
+                self._assert_tombstone(stream, entity, tombstone, value=False, version=version)
+                cleared += 1
+        _note(
+            f"ACTIVATE_VERSION for stream {stream!r}: {len(vanished)} entities tombstoned, "
+            f"{cleared} tombstones cleared ({len(swept)} swept, {len(existing)} known)"
+        )
+        self.swept[stream] = set()
+
+    def _all_entities(self, stream: str, prefix: str, tombstone_filter: str | None) -> frozenset[str]:
+        params: dict[str, object] = {"entity_prefix": prefix}
+        if tombstone_filter is not None:
+            params["attribute"] = tombstone_filter
+            params["attribute_value"] = True
+        result = self.client.call("find_entities", params)
+        if result["truncated"]:
+            # find_entities answers at most 1000 entities (the server cap; a
+            # documented limitation of tombstoning). Diffing a partial list
+            # would tombstone entities that are merely beyond the cap, so the
+            # only safe answer is no answer.
+            raise TargetError(
+                f"stream {stream}: find_entities for prefix {prefix!r} is truncated at the server's "
+                f"1000-entity response cap; a partial diff would tombstone live entities, so no "
+                f"tombstones were written (tombstoning is limited to streams under 1000 entities)"
+            )
+        return frozenset(result["entities"])
+
+    def _assert_tombstone(self, stream: str, entity: str, attribute: str, *, value: bool, version: object) -> None:
+        params = {
+            "caller_identity": self.config.caller_identity,
+            "idempotency_key": tombstone_idempotency_key(stream, entity, attribute, value=value, version=version),
+            "facts": [
+                {
+                    "entity": entity,
+                    "attribute": attribute,
+                    "value": value,
+                    "provenance_class": self.config.provenance_class,
+                }
+            ],
+        }
+        try:
+            self.client.call("assert_facts", params)
+        except GantryToolError as exc:
+            raise TargetError(
+                f"tombstone {attribute}={str(value).lower()} for entity {entity} rejected: {exc}"
+            ) from exc
 
     @staticmethod
     def _record_asof(state: StreamState, record: dict, stream: str, entity: str) -> float | None:

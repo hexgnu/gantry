@@ -4,11 +4,13 @@
   "gantry_schema": "/etc/gantry/schema.json",
   "caller_identity": "tap-onevizion-ingest",
   "provenance_class": "attested",
+  "records_per_transaction": 100,
   "streams": {
     "job": {
       "entity_key": "TRACKOR_ID",
       "asof_property": "LAST_MODIFIED_TS",
-      "properties": ["F_NOTE", "CLEARANCE_FT", "F_FLAG"]
+      "properties": ["F_NOTE", "CLEARANCE_FT", "F_FLAG"],
+      "tombstone_attribute": "IS_DELETED"
     }
   }
 }
