@@ -22,3 +22,8 @@
  (flags
   (:standard -warn-error +8)))
 
+(executable
+ (name decide_solve_demo)
+ (libraries core decide reasoning_backend)
+ (flags
+  (:standard -warn-error +8)))

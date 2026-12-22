@@ -9,3 +9,21 @@
  (libraries core decide qcheck)
  (flags
   (:standard -warn-error +8)))
+
+(test
+ (name test_gate)
+ (libraries core decide)
+ (flags
+  (:standard -warn-error +8)))
+
+(test
+ (name test_solve_soundness)
+ (libraries core decide reasoning_backend unix)
+ (flags
+  (:standard -warn-error +8)))
+
+(test
+ (name test_solve_plan)
+ (libraries core decide reasoning_backend unix)
+ (flags
+  (:standard -warn-error +8)))
