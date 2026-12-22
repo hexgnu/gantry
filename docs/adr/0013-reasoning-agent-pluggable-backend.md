@@ -1,7 +1,16 @@
 # ADR-0013: Reasoning Backend Is Pluggable Behind the Typed Grounding Gate
 
 ## Status
-Proposed
+Accepted
+
+Implementation note (2026-12-21): the boundary is implemented as
+[ADR-0023](0023-reasoning-backend-wire-contract.md)'s envelope in
+`lib/reasoning_backend` — Clingo is the working v1 backend, Z3 is
+enum-reserved (explicit `backend_error`, not a fake adapter). The
+re-entry rule this ADR demands is enforced structurally: requests take
+facts only via `Core.current_fact` (grounded + currency-checked), and
+solver output comes back as plain ungrounded candidate atoms that only
+`Core.ground`/`Core.is_current` can turn back into trusted facts.
 
 ## Context
 With Prove/Lean4 dropped ([ADR-0012](0012-drop-prove-lean4-stage.md)),

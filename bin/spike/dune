@@ -6,7 +6,7 @@
 
 (executable
  (name reasoning_demo)
- (libraries reasoning_backend)
+ (libraries core reasoning_backend unix yojson)
  (flags
   (:standard -warn-error +8)))
 
@@ -23,7 +23,14 @@
   (:standard -warn-error +8)))
 
 (executable
+ (name index_spike)
+ (libraries sqlite3 unix yojson)
+ (flags
+  (:standard -warn-error +8)))
+
+(executable
  (name decide_solve_demo)
  (libraries core decide reasoning_backend)
  (flags
   (:standard -warn-error +8)))
+

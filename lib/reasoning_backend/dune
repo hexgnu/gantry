@@ -1,5 +1,5 @@
 (library
  (name reasoning_backend)
- (libraries unix yojson)
+ (libraries core jsondec unix yojson)
  (flags
   (:standard -warn-error +8)))

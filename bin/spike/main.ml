@@ -20,7 +20,8 @@ let () =
       Printf.printf "GROUNDED: %s\n" (Core.describe_grounded fact);
       (match Core.is_current fact now with
       | Ok _ -> Printf.printf "CURRENT: yes (checked at %f)\n" now
-      | Error (Core.Stale_since t) -> Printf.printf "STALE since %f\n" t)
+      | Error (Core.Stale_since t) -> Printf.printf "STALE since %f\n" t
+      | Error (Core.Not_yet_effective_until t) -> Printf.printf "NOT YET EFFECTIVE until %f\n" t)
   | Error (Core.Missing_field f) -> Printf.printf "GROUNDING FAILURE: missing %s\n" f);
 
   (* Second case: a malformed fact (empty attribute) -- must fail to
@@ -38,4 +39,5 @@ let () =
   | Ok fact -> (
       match Core.is_current fact now with
       | Ok _ -> Printf.printf "UNEXPECTED: should be stale\n"
-      | Error (Core.Stale_since t) -> Printf.printf "STALE (expected): since %f\n" t)
+      | Error (Core.Stale_since t) -> Printf.printf "STALE (expected): since %f\n" t
+      | Error (Core.Not_yet_effective_until t) -> Printf.printf "UNEXPECTED: not yet effective until %f\n" t)

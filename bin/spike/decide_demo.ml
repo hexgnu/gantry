@@ -4,9 +4,13 @@
    a checklist item rendered, a compliance judgment grounded and
    explained. *)
 
+(* One timestamp for the whole run: Decide.evaluate rejects any currency
+   witness not checked at its own evaluated_at, so minting witnesses at
+   one gettimeofday and evaluating at a second would be refused. *)
+let now = Unix.gettimeofday ()
+
 let ground_fact entity attribute value =
   let raw = Core.raw ~entity ~attribute ~value:(Some value) in
-  let now = Unix.gettimeofday () in
   let provenance =
     Core.{ asserted_by = "technician_42"; asserted_at = now; provenance_class = Measured }
   in
@@ -14,9 +18,13 @@ let ground_fact entity attribute value =
   match Core.ground raw provenance validity with
   | Ok fact -> (
       match Core.is_current fact now with
-      | Ok proof -> Some (fact, proof)
+      | Ok current -> Some current
       | Error (Core.Stale_since t) ->
           Printf.printf "  (currency failure on %s.%s: stale since %f -- routed to review)\n" entity
+            attribute t;
+          None
+      | Error (Core.Not_yet_effective_until t) ->
+          Printf.printf "  (currency failure on %s.%s: takes effect at %f -- routed to review)\n" entity
             attribute t;
           None)
   | Error (Core.Missing_field f) ->
@@ -28,12 +36,9 @@ let run_case label requirement facts_raw =
   Printf.printf "=== %s ===\n" label;
   let evidence = List.filter_map (fun (e, a, v) -> ground_fact e a v) facts_raw in
   List.iter
-    (fun (fact, _) -> Printf.printf "  grounded: %s\n" (Core.describe_grounded fact))
+    (fun cf -> Printf.printf "  grounded: %s\n" (Core.describe_grounded (Core.current_fact_term cf)))
     evidence;
-  let verdict =
-    Decide.evaluate ~rule_set_version:"2026.1" ~evaluated_at:(Unix.gettimeofday ()) requirement
-      evidence
-  in
+  let verdict = Decide.evaluate ~rule_set_version:"2026.1" ~evaluated_at:now requirement evidence in
   Printf.printf "  VERDICT: %s\n\n" (Decide.describe verdict)
 
 let decimal_exn s = Option.get (Core.decimal_of_string s)

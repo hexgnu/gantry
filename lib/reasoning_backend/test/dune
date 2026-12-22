@@ -1,0 +1,5 @@
+(test
+ (name test_reasoning_backend)
+ (libraries core reasoning_backend unix yojson)
+ (flags
+  (:standard -warn-error +8)))
