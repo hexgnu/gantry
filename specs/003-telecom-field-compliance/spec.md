@@ -83,9 +83,10 @@ whether any re-derivation or solver integration exists.
    pass or a proven violation.
 3. **Given** a fact that fails to ground (missing required field, value
    outside a declared set), **When** evaluation is attempted, **Then**
-   that specific fact is routed to human review (ADR-0014) with the
-   reason, AND the requirement's verdict is `Cannot_evaluate` for the area
-   that fact would affect — **never** a `Compliant` verdict that happens
+   that specific fact is reported to the caller as a dropped fact with
+   the reason (`dropped_facts`; routing it to human review per ADR-0014
+   is the caller's job), AND the requirement's verdict is
+   `Cannot_evaluate` for the area that fact would affect — **never** a `Compliant` verdict that happens
    to be less restrictive than reality because the blocking fact hasn't
    resolved yet (see Edge Cases: this was flagged as backwards in an
    earlier draft of this spec and corrected here).
@@ -238,8 +239,11 @@ rather than free-generating.
   (see Revision Note/Assumptions — that is owned by the existing
   field-compliance application).
 - **FR-002**: System MUST reject any fact that fails to ground (ADR-0011/
-  0018/0019) by routing it to human review (ADR-0014) with a specific
-  reason, rather than silently coercing, skipping, or retrying it.
+  0018/0019) and report it to the caller with a specific reason (as
+  built: the `dropped_facts` list in `bin/decide`'s output), rather than
+  silently coercing, skipping, or retrying it. Routing a dropped fact to
+  human review (ADR-0014) is the caller's job — this kernel reports the
+  drop, it does not own a review queue.
 - **FR-003**: System MUST re-evaluate a requirement, on demand, against a
   full updated fact set (batch, not streaming, for v1) and the result
   MUST correctly reflect every fact-driven change to the verdict —

@@ -1,5 +1,8 @@
 (executable
  (name main)
- (libraries core decide unix yojson)
+ (libraries core decide jsondec unix yojson)
  (flags
   (:standard -warn-error +8)))
+
+(cram
+ (deps %{exe:main.exe}))

@@ -22,17 +22,32 @@ type verdict = {
   outcome : outcome;
 }
 
-type evidence = (Core.grounded Core.term * Core.proof_of_currency) list
+(* Each witness binds a grounded fact to the time it was verified
+   current at ([Core.is_current] is its only constructor). [evaluate]
+   rejects, as Cannot_evaluate, any witness whose check-time is not its
+   own [evaluated_at] -- a currency check minted for one time cannot be
+   replayed at another. *)
+type evidence = Core.current_fact list
 
 val evaluate : rule_set_version:string -> evaluated_at:float -> requirement -> evidence -> verdict
 
 val describe : verdict -> string
 
 (* FR-009: classify what changed between two evaluations of the same
-   requirement. *)
+   requirement. Fact_driven names the changed facts (FR-003: a flipped
+   verdict is traceable to the specific fact that flipped it). *)
+type fact_change = {
+  entity : string;
+  attribute : string;
+  old_value : Core.value option;
+  new_value : Core.value option;
+}
+
 type diff_cause =
+  | No_diff
   | Rule_set_version_driven
   | Expiry_driven
-  | Fact_driven
+  | Fact_driven of fact_change list
+  | Unexplained
 
 val classify_diff : first:(verdict * evidence) -> second:(verdict * evidence) -> diff_cause

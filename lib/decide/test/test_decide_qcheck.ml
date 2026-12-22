@@ -11,7 +11,7 @@ let ground_fact entity attribute value =
   let validity = Core.{ asof = now; valid_until = None } in
   match Core.ground raw provenance validity with
   | Error _ -> []
-  | Ok fact -> ( match Core.is_current fact now with Ok proof -> [ (fact, proof) ] | Error _ -> [])
+  | Ok fact -> ( match Core.is_current fact now with Ok current -> [ current ] | Error _ -> [])
 
 let min_clearance ~entity ~min_feet =
   Decide.Min_clearance { clause = "c"; entity; measured_attribute = "measured_clearance_ft"; min_feet }
@@ -73,6 +73,18 @@ let prop_non_numeric_value_is_cannot_evaluate =
       | Decide.Cannot_evaluate _ -> true
       | _ -> false)
 
+(* #24's time gate: a witness minted at [now] never satisfies an
+   evaluation at any other time, however satisfying its value is. *)
+let prop_mistimed_witness_is_always_rejected =
+  QCheck.Test.make ~name:"evidence currency-checked at a different time is always cannot_evaluate" ~count:200
+    QCheck.(pair int_small int_small)
+    (fun (measured_i, dt) ->
+      QCheck.assume (dt <> 0);
+      let req = min_clearance ~entity:"e" ~min_feet:(decimal_of_int 0) in
+      let evidence = ground_fact "e" "measured_clearance_ft" (Core.Num (decimal_of_int measured_i)) in
+      let verdict = Decide.evaluate ~rule_set_version:"t" ~evaluated_at:(now +. float_of_int dt) req evidence in
+      match verdict.outcome with Decide.Cannot_evaluate _ -> true | _ -> false)
+
 let () =
   let suite =
     [
@@ -80,6 +92,7 @@ let () =
       prop_wrong_entity_never_satisfies;
       prop_conflicting_evidence_never_resolves_silently;
       prop_non_numeric_value_is_cannot_evaluate;
+      prop_mistimed_witness_is_always_rejected;
     ]
   in
   exit (QCheck_runner.run_tests ~verbose:true suite)
