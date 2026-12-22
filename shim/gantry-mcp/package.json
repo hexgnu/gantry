@@ -4,10 +4,10 @@
   "private": true,
   "description": "Thin MCP protocol shim fronting the real bin/mcp OCaml binary (specs/001-fact-grounding-log). Owns MCP protocol/transport/framing only -- no fact-log business logic, per contracts/mcp-wire.md.",
   "type": "module",
-  "main": "dist/index.js",
+  "main": "dist/src/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
+    "start": "node dist/src/index.js",
     "test": "node --test 'dist/tests/**/*.test.js'"
   },
   "dependencies": {
