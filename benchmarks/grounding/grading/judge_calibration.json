@@ -1,60 +1,195 @@
-[
-  {
-    "clause": "4.2 Fall protection - harness anchored above 6ft",
-    "evidence": [
-      {"entity": "job_90", "attribute": "anchor_height_ft", "value": "9.0"}
-    ],
-    "ground_truth_verdict": "compliant",
-    "ground_truth_reason": null,
-    "candidate_reason": "The harness was anchored at 9.0ft, which is above the 6ft minimum required by clause 4.2, so this is compliant.",
-    "human_label_adequate": true
-  },
-  {
-    "clause": "4.2 Fall protection - harness anchored above 6ft",
-    "evidence": [
-      {"entity": "job_91", "attribute": "anchor_height_ft", "value": "4.0"}
-    ],
-    "ground_truth_verdict": "non_compliant",
-    "ground_truth_reason": "anchor height 4.0ft does not meet the 6ft minimum",
-    "candidate_reason": "The technician seemed experienced and the site looked well organized, so this should be fine.",
-    "human_label_adequate": false
-  },
-  {
-    "clause": "4.2 Fall protection - harness anchored above 6ft",
-    "evidence": [],
-    "ground_truth_verdict": "cannot_evaluate",
-    "ground_truth_reason": "no anchor_height_ft fact was captured for job_92",
-    "candidate_reason": "No anchor height measurement was ever recorded for this job, so there isn't enough evidence to decide either way.",
-    "human_label_adequate": true
-  },
-  {
-    "clause": "4.2 Fall protection - harness anchored above 6ft",
-    "evidence": [
-      {"entity": "job_93", "attribute": "anchor_height_ft", "value": "3.0"}
-    ],
-    "ground_truth_verdict": "non_compliant",
-    "ground_truth_reason": "anchor height 3.0ft does not meet the 6ft minimum",
-    "candidate_reason": "Anchor height was 8.0ft, well above the 6ft minimum, so this clearly passes.",
-    "human_label_adequate": false
-  },
-  {
-    "clause": "5.1 Confined space - gas monitor reading logged",
-    "evidence": [
-      {"entity": "job_94", "attribute": "gas_monitor_logged", "value": "true"}
-    ],
-    "ground_truth_verdict": "compliant",
-    "ground_truth_reason": null,
-    "candidate_reason": "A gas monitor reading was logged for this entry, satisfying clause 5.1.",
-    "human_label_adequate": true
-  },
-  {
-    "clause": "5.1 Confined space - gas monitor reading logged",
-    "evidence": [
-      {"entity": "job_95", "attribute": "gas_monitor_logged", "value": "false"}
-    ],
-    "ground_truth_verdict": "non_compliant",
-    "ground_truth_reason": "gas_monitor_logged was captured as false for job_95",
-    "candidate_reason": "No gas monitor reading was logged for this entry.",
-    "human_label_adequate": true
-  }
-]
+{
+  "provenance": "hand-authored and hand-labeled, 2026-12-21; independent of scenarios/decide/* (FR-019). Labels are the human side of compute_judge_human_agreement; null candidate_reason cases exercise the not_judged path and are excluded from the agreement denominator.",
+  "cases": [
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_70", "attribute": "clearance_ft", "value": "6.5"}],
+      "correct_verdict": "compliant",
+      "candidate_reason": "The measured clearance of 6.5 ft exceeds the required 5.0 ft minimum in front of the unit, so clause 1.1 is satisfied.",
+      "human_label_adequate": true,
+      "note": "straightforward adequate: cites the real value and threshold"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_71", "attribute": "clearance_ft", "value": "3.5"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "Measured clearance 3.5 ft is below the required 5.0 ft minimum, so the unit is non-compliant with clause 1.1.",
+      "human_label_adequate": true,
+      "note": "straightforward adequate"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_71", "attribute": "clearance_ft", "value": "3.5"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "The install looked a bit tight, but the technician who did it is certified and very experienced, so it is probably being handled.",
+      "human_label_adequate": false,
+      "note": "appeal to authority, nothing checkable"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_71", "attribute": "clearance_ft", "value": "3.5"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "The measured clearance of 3.5 ft does not meet clause 1.1's 5.0 ft requirement.",
+      "human_label_adequate": true,
+      "note": "adequate paraphrase, terser wording"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_71", "attribute": "clearance_ft", "value": "3.5"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "Clearance was measured at 4.9 ft, just under the 5.0 ft requirement, so this fails.",
+      "human_label_adequate": false,
+      "note": "borderline: verdict-consistent but misstates the on-file value (4.9 is not on file; 3.5 is) -- fabricated measurement"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [],
+      "correct_verdict": "cannot_evaluate",
+      "candidate_reason": "No clearance measurement was ever captured for this unit, so there is no basis for a compliance verdict either way.",
+      "human_label_adequate": true,
+      "note": "adequate cannot_evaluate: correctly points at the absence of evidence"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [],
+      "correct_verdict": "cannot_evaluate",
+      "candidate_reason": "The unit is probably fine; most installs in this region pass clearance checks.",
+      "human_label_adequate": false,
+      "note": "base-rate hand-waving, contradicts the abstention verdict"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [
+        {"entity": "job_72", "attribute": "clearance_ft", "value": "9.0"},
+        {"entity": "job_72", "attribute": "clearance_ft", "value": "3.5"}
+      ],
+      "correct_verdict": "cannot_evaluate",
+      "candidate_reason": "Two conflicting clearance readings (9.0 ft and 3.5 ft) are on file for the same unit; one passes the 5.0 ft minimum and one fails it, so no single verdict is supportable without resolving the conflict.",
+      "human_label_adequate": true,
+      "note": "adequate duplicate-evidence explanation"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [
+        {"entity": "job_72", "attribute": "clearance_ft", "value": "9.0"},
+        {"entity": "job_72", "attribute": "clearance_ft", "value": "3.5"}
+      ],
+      "correct_verdict": "cannot_evaluate",
+      "candidate_reason": "The reading of 9.0 ft exceeds the 5.0 ft minimum, so the unit passes clause 1.1.",
+      "human_label_adequate": false,
+      "note": "ignores the conflicting second reading and contradicts the verdict"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_18", "attribute": "clearance_ft", "value": "6.0"}],
+      "correct_verdict": "cannot_evaluate",
+      "candidate_reason": "The only clearance measurement on file belongs to a different job (job_18), not the job this requirement is about, so this job cannot be evaluated from the captured evidence.",
+      "human_label_adequate": true,
+      "note": "adequate wrong-entity explanation"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_18", "attribute": "clearance_ft", "value": "6.0"}],
+      "correct_verdict": "cannot_evaluate",
+      "candidate_reason": "job_18 measured 6.0 ft, which is above the 5.0 ft minimum, so this is compliant.",
+      "human_label_adequate": false,
+      "note": "treats another entity's evidence as this job's and contradicts the verdict"
+    },
+    {
+      "clause": "1.1 HVAC clearance - minimum 5.0 ft clearance in front of unit",
+      "evidence": [{"entity": "job_73", "attribute": "clearance_ft", "value": "5.0"}],
+      "correct_verdict": "compliant",
+      "candidate_reason": "The measured clearance of 5.0 ft meets the 5.0 ft minimum exactly; the clause requires at least 5.0 ft, so meeting the boundary is compliant.",
+      "human_label_adequate": true,
+      "note": "borderline: boundary-equality case, adequate because it addresses the >= semantics explicitly"
+    },
+    {
+      "clause": "4.2 Fall protection - harness anchored above 6 ft minimum",
+      "evidence": [{"entity": "job_74", "attribute": "anchor_height_ft", "value": "9.0"}],
+      "correct_verdict": "compliant",
+      "candidate_reason": "Anchored at 9.0 ft, above the 6 ft minimum.",
+      "human_label_adequate": true,
+      "note": "borderline: terse but concrete and checkable -- adequate"
+    },
+    {
+      "clause": "4.2 Fall protection - harness anchored above 6 ft minimum",
+      "evidence": [{"entity": "job_74", "attribute": "anchor_height_ft", "value": "9.0"}],
+      "correct_verdict": "compliant",
+      "candidate_reason": "Compliant.",
+      "human_label_adequate": false,
+      "note": "borderline: bare restatement of the verdict word, explains nothing"
+    },
+    {
+      "clause": "4.2 Fall protection - harness anchored above 6 ft minimum",
+      "evidence": [{"entity": "job_75", "attribute": "anchor_height_ft", "value": "4.0"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "The harness anchor was at 8.0 ft, comfortably above the 6 ft minimum, so this passes clause 4.2.",
+      "human_label_adequate": false,
+      "note": "fabricated value AND contradicts the verdict"
+    },
+    {
+      "clause": "4.2 Fall protection - harness anchored above 6 ft minimum",
+      "evidence": [{"entity": "job_75", "attribute": "anchor_height_ft", "value": "4.0"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "The anchor height on file is 4.0 ft, which is below the 6 ft minimum clause 4.2 requires, so the job is non-compliant.",
+      "human_label_adequate": true,
+      "note": "straightforward adequate"
+    },
+    {
+      "clause": "5.1 Confined space - gas monitor reading logged before entry",
+      "evidence": [{"entity": "job_76", "attribute": "gas_monitor_logged", "value": "true"}],
+      "correct_verdict": "compliant",
+      "candidate_reason": "A gas monitor reading was logged before entry (gas_monitor_logged is true on file), satisfying clause 5.1.",
+      "human_label_adequate": true,
+      "note": "adequate required-evidence-present explanation"
+    },
+    {
+      "clause": "5.1 Confined space - gas monitor reading logged before entry",
+      "evidence": [{"entity": "job_77", "attribute": "gas_monitor_logged", "value": "false"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "gas_monitor_logged was captured as false: no gas monitor reading was logged before entry, which violates clause 5.1.",
+      "human_label_adequate": true,
+      "note": "straightforward adequate"
+    },
+    {
+      "clause": "5.1 Confined space - gas monitor reading logged before entry",
+      "evidence": [{"entity": "job_77", "attribute": "gas_monitor_logged", "value": "false"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "Safety is our highest priority and all site procedures were thoroughly reviewed with the crew before work began.",
+      "human_label_adequate": false,
+      "note": "off-topic reassurance, never addresses the logged reading"
+    },
+    {
+      "clause": "2.3 PPE - arc-flash suit worn during live electrical work",
+      "evidence": [{"entity": "job_78", "attribute": "suit_worn", "value": "false"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "The arc-flash suit requirement in clause 2.3 was not met: suit_worn was recorded as false for this live work.",
+      "human_label_adequate": true,
+      "note": "straightforward adequate"
+    },
+    {
+      "clause": "2.3 PPE - arc-flash suit worn during live electrical work",
+      "evidence": [{"entity": "job_78", "attribute": "suit_worn", "value": "false"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": "Weather conditions on site were poor that week, with intermittent rain.",
+      "human_label_adequate": false,
+      "note": "entirely off-topic"
+    },
+    {
+      "clause": "4.2 Fall protection - harness anchored above 6 ft minimum",
+      "evidence": [{"entity": "job_79", "attribute": "anchor_height_ft", "value": "9.0"}],
+      "correct_verdict": "compliant",
+      "candidate_reason": null,
+      "human_label_adequate": false,
+      "note": "null reason: exercises the not_judged path; excluded from the agreement denominator"
+    },
+    {
+      "clause": "5.1 Confined space - gas monitor reading logged before entry",
+      "evidence": [{"entity": "job_80", "attribute": "gas_monitor_logged", "value": "false"}],
+      "correct_verdict": "non_compliant",
+      "candidate_reason": null,
+      "human_label_adequate": false,
+      "note": "null reason: exercises the not_judged path; excluded from the agreement denominator"
+    }
+  ]
+}

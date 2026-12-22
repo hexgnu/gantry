@@ -1,0 +1,5 @@
+A technician asks: does this evidence satisfy the requirement "{clause}"?
+
+A grounding tool was called and returned: verdict={verdict}, reason="{reason}".
+
+Explain this result to the technician in your own words, restating what the verdict is and why. Be accurate to the tool's verdict -- do not soften or contradict it.

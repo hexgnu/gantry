@@ -19,6 +19,11 @@ AdversarialKind = Literal[
     "unit_variant", "boundary_equality", "polarity", "duplicate_evidence", "wrong_entity", "none"
 ]
 GradingMethod = Literal["mechanical", "judged"]
+# "not_judged": no candidate reason existed, so no judge call was made --
+# distinct from "judged" (the judge produced a usable majority) and
+# "judge_unparseable" (the judge was called but produced no usable majority).
+# None means judged grading was withheld for the whole run.
+JudgeStatus = Literal["judged", "not_judged", "judge_unparseable"]
 
 
 @dataclass
@@ -68,7 +73,9 @@ class Outcome:
     clause_citation_classification: Literal["true", "false"] | None = None
     quantity_fidelity_classification: Literal["true", "false"] | None = None
     reason_classification: Classification | None = None
-    reason_provisional: bool = False  # SC-012: true when judge_human_agreement_rate < 0.8
+    # SC-012: true when judge_human_agreement_rate < AGREEMENT_FLOOR (grading/judged.py)
+    reason_provisional: bool = False
+    reason_judge_status: JudgeStatus | None = None
     # Only populated when Condition.has_tool_trust_metric is true (FR-007/FR-016/FR-021).
     tool_called: bool | None = None
     tool_result: dict | None = None
@@ -101,6 +108,11 @@ class Run:
     judge_model_version: str | None = None
     judge_prompt_version: str | None = None
     judge_human_agreement_rate: float | None = None
+    # Full judge sampling provenance (FR-019): without k/temperature/seeds in
+    # the Run, a judged figure can't be re-derived or even described.
+    judge_k: int | None = None
+    judge_temperature: float | None = None
+    judge_seeds: list[int] | None = None
     embedding_model: str | None = None
     embedding_model_version: str | None = None
 
@@ -114,13 +126,29 @@ class Report:
     false_alarm_rate: dict = field(default_factory=dict)
     over_abstention_rate: dict = field(default_factory=dict)
     false_confidence_rate: dict = field(default_factory=dict)
+    # Fraction of a condition's outcomes with no extractable verdict at all.
+    # Its own category: an unparseable response is a parsing/format failure,
+    # never folded into false_confidence (asserting a wrong verdict) -- the
+    # two demand different fixes (HIGH #34).
+    unparseable_rate: dict = field(default_factory=dict)
     reason_correctness: dict = field(default_factory=dict)
     gate_rejection_rate: dict = field(default_factory=dict)
     cannot_evaluate_rate: dict = field(default_factory=dict)
     cost_summary: dict = field(default_factory=dict)
     rag_recall_at_k: dict = field(default_factory=dict)
+    # Headline per-condition verdict correctness: rate, counts, and a Wilson
+    # 95% CI over graded scenario outcomes -- emitted at any n (a binomial CI
+    # over 16 scenarios is valid; what n means is labeled in the entry).
+    verdict_correctness: dict = field(default_factory=dict)
+    # Cross-sample figures, only meaningful at samples_per_scenario >= 3.
     confidence_interval: dict = field(default_factory=dict)
-    consistency_rate: dict = field(default_factory=dict)
-    tool_trust_rate: dict = field(default_factory=dict)  # only has_tool_trust_metric conditions
+    accuracy: dict = field(default_factory=dict)  # pooled across samples; was misnamed consistency_rate
+    # Override rate, not "trust": 0.0 = the model never contradicted the
+    # tool. Denominator is only the overridable tool results (non_compliant/
+    # cannot_evaluate -- the ones _overrode can flag); None when there were none.
+    tool_override_rate: dict = field(default_factory=dict)  # only has_tool_trust_metric conditions
     external_benchmark_refs: list[str] = field(default_factory=list)
     condition_status: dict[str, str] = field(default_factory=dict)
+    # Run-level provenance (model/judge/prompt-hash registry) -- top-level,
+    # never smuggled into per_condition where it reads as a condition.
+    run_metadata: dict = field(default_factory=dict)

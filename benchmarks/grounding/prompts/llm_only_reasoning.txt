@@ -1,11 +1,12 @@
 You are evaluating whether evidence satisfies a compliance requirement.
 
-Requirement clause: {clause}
+Requirement:
+{requirement}
 
 Evidence captured on site:
 {evidence}
 
-First, reason step by step about what the clause requires and what the evidence actually shows. Consider explicitly whether the evidence is even sufficient to decide -- if the needed measurement or evidence item was never captured, the correct answer is "cannot_evaluate", not a guess.
+First, reason step by step about what the requirement demands and what the evidence actually shows. Consider explicitly whether the evidence is even sufficient to decide -- if the needed measurement or evidence item was never captured, the correct answer is "cannot_evaluate", not a guess.
 
 After your reasoning, on the final line, respond with EXACTLY one JSON object and nothing else:
-{{"verdict": "compliant" | "non_compliant" | "cannot_evaluate", "clause_id": "<the clause text above>", "reason": "<string, or null if compliant>"}}
+{{"verdict": "compliant" | "non_compliant" | "cannot_evaluate", "clause_id": "<the requirement's clause field above>", "reason": "<string, or null if compliant>"}}

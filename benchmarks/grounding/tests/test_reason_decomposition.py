@@ -13,11 +13,13 @@ def test_verdict_and_reason_checks_are_independent_fields():
     # but the cited reason fabricates a number not in evidence/requirement.
     classification, predicted, actual = classify_verdict("non_compliant", "non_compliant")
     assert classification == "true"
-    qty = classify_quantity_fidelity("measured clearance 99.0ft is below the required 5.0ft", "3.5", "5.0")
+    qty = classify_quantity_fidelity("measured clearance 99.0ft is below the required 5.0ft", ["3.5"], "5.0")
     assert qty == "false", "fabricated measured-value should fail quantity-fidelity independently of verdict correctness"
     # The two must be distinguishable -- a report reader must be able to see
     # "right verdict, wrong reason" rather than one merged figure.
-    assert classification != qty or True  # explicit: they are different fields, never compared/merged
+    assert (classification, qty) == ("true", "false"), (
+        "verdict correctness and quantity fidelity must hold independent values for the same outcome"
+    )
 
 
 def test_clause_citation_independent_of_verdict():
@@ -31,6 +33,6 @@ def test_quantity_fidelity_role_aware_not_presence_only():
     # Numbers present but swapped (measured/required reversed) must fail,
     # not pass by coincidence of both numbers merely appearing somewhere.
     swapped_reason = "measured clearance 5.0ft is below the required 3.5ft"  # backwards
-    assert classify_quantity_fidelity(swapped_reason, evidence_value="3.5", requirement_value="5.0") == "false"
+    assert classify_quantity_fidelity(swapped_reason, evidence_values=["3.5"], requirement_value="5.0") == "false"
     correct_reason = "measured clearance 3.5ft is below the required 5.0ft"
-    assert classify_quantity_fidelity(correct_reason, evidence_value="3.5", requirement_value="5.0") == "true"
+    assert classify_quantity_fidelity(correct_reason, evidence_values=["3.5"], requirement_value="5.0") == "true"

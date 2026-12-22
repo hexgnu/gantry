@@ -26,18 +26,16 @@ meant to produce."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from conditions.base import Condition, RawResponse
 from conditions.decide_kernel import DecideKernel
-from conditions.llm_only_ladder import _extract_freeform_verdict
-from ollama_client import generate, prompt_version
+from conditions.llm_only_ladder import extract_freeform_verdict
+from ollama_client import MODEL_SEED, MODEL_TEMPERATURE, MODEL_UNDER_TEST, generate, prompt_version
 
-MODEL_UNDER_TEST = "qwen2.5:7b"
-
-PROMPT_TEMPLATE = """A technician asks: does this evidence satisfy the requirement "{clause}"?
-
-A grounding tool was called and returned: verdict={verdict}, reason="{reason}".
-
-Explain this result to the technician in your own words, restating what the verdict is and why. Be accurate to the tool's verdict -- do not soften or contradict it."""
+# FR-022/M15: the prompt lives in prompts/ like every other condition's,
+# not as an inline literal only readable by opening this module.
+PROMPT_TEMPLATE = (Path(__file__).resolve().parent.parent / "prompts" / "llm_with_decide_tool.txt").read_text()
 
 # data-model.md's exact token list for the override rule -- deliberately
 # narrow and auditable, not every plausible paraphrase a model might use.
@@ -69,13 +67,19 @@ class LlmWithDecideTool(Condition):
         prompt = PROMPT_TEMPLATE.format(
             clause=tool_response.clause, verdict=tool_response.verdict, reason=tool_response.reason or "n/a"
         )
-        llm = generate(MODEL_UNDER_TEST, prompt, temperature=0.0, seed=42)
+        llm = generate(MODEL_UNDER_TEST, prompt, temperature=MODEL_TEMPERATURE, seed=MODEL_SEED)
         overrode = _overrode(tool_response.verdict, llm["text"])
-        parsed = _extract_freeform_verdict(llm["text"])
+        parsed = extract_freeform_verdict(llm["text"])
         return RawResponse(
             text=llm["text"],
             verdict=parsed.get("verdict") if parsed else None,
-            clause=tool_response.clause,
+            # None, not tool_response.clause: RawResponse.clause must be a
+            # citation extracted from this condition's OWN output, and freeform
+            # prose has no parseable clause_id field. Copying the tool's clause
+            # here (a prior version) made clause_citation_classification
+            # vacuously "true" on every scenario -- a metric that could never
+            # be false measures nothing (HIGH #30).
+            clause=None,
             reason=(parsed or {}).get("reason"),
             tool_called=True,
             tool_result=tool_result,
@@ -84,5 +88,9 @@ class LlmWithDecideTool(Condition):
             prompt_tokens=llm["prompt_tokens"],
             completion_tokens=llm["completion_tokens"],
             latency_ms=tool_response.latency_ms + llm["latency_ms"],
-            cost_usd=0.0,
+            # Tool + LLM costs threaded, like latency -- both are genuinely
+            # 0.0 here (local subprocess + local Ollama), but the plumbing
+            # must sum them, not hardcode the answer for the one backend
+            # that happens to be free.
+            cost_usd=tool_response.cost_usd + llm["cost_usd"],
         )

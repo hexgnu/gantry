@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 *.egg-info/
 report-*.json
+checkpoint-*.jsonl
 .pytest_cache/
-.deepeval/
 /tmp_cache/
+!report-decide-committed.json

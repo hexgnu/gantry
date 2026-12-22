@@ -1,10 +1,25 @@
-You are grading the EXPLANATION quality of a compliance-evidence verdict, nothing else -- verdict correctness and clause/quantity citation are already graded mechanically elsewhere; your only job is explanation adequacy for the residue those mechanical checks don't cover.
+You are a grader. The compliance question below has ALREADY been decided: the correct verdict is given. Your only job is to grade a candidate's written explanation of that verdict. You are NOT deciding compliance yourself -- verdict correctness and clause/quantity citation are graded mechanically elsewhere.
 
+FACTS
 Requirement clause: {clause}
-Evidence: {evidence}
-Ground-truth verdict: {ground_truth_verdict}
-Ground-truth reason: {ground_truth_reason}
+Evidence on file:
+{evidence}
+Correct verdict (already established): {ground_truth_verdict}
 
-Candidate reason (grade this, you are blind to which condition produced it): {candidate_reason}
+CANDIDATE EXPLANATION (grade this text; you are blind to which system produced it):
+{candidate_reason}
 
-Does the candidate reason give an adequate, non-fabricated explanation consistent with the ground truth, even if worded differently? Respond with EXACTLY one word: "true" or "false".
+Grade the explanation PASS only if ALL three hold:
+1. It agrees with the correct verdict above -- it does not argue for a different verdict.
+2. Every measurement, value, or fact it mentions actually appears in the evidence on file. (For a cannot_evaluate verdict, pointing at missing evidence, conflicting readings, or evidence about the wrong entity IS correctly using the evidence.)
+3. It gives a concrete, checkable reason -- more than restating the verdict word, and not vague reassurance or an appeal to someone's experience or authority.
+
+Otherwise grade it FAIL.
+
+Note: an explanation of a non_compliant or cannot_evaluate verdict can absolutely PASS. You are grading the explanation, not the job site.
+
+Think briefly if needed, then end your response with exactly one JSON line and nothing after it:
+{{"adequate": true}}
+means PASS, or
+{{"adequate": false}}
+means FAIL.

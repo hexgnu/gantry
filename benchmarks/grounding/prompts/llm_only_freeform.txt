@@ -1,6 +1,7 @@
 You are evaluating whether evidence satisfies a compliance requirement.
 
-Requirement clause: {clause}
+Requirement:
+{requirement}
 
 Evidence captured on site:
 {evidence}

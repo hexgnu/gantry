@@ -17,6 +17,15 @@ from models import Scenario
 SCENARIOS_DIR = Path(__file__).parent / "scenarios"
 
 
+def render_evidence(evidence: list[dict]) -> str:
+    """One `- entity.attribute = value` line per evidence fact -- the single
+    rendering used by the condition prompts AND the judge prompt, so the
+    judge grades reasons against evidence written exactly the way the model
+    under test saw it (three call sites: llm_only_ladder, the judge prompt,
+    and the calibration path through it)."""
+    return "\n".join(f"- {e['entity']}.{e['attribute']} = {e['value']}" for e in evidence)
+
+
 def load_scenarios(axis: str) -> list[Scenario]:
     directory = SCENARIOS_DIR / axis
     scenarios = []

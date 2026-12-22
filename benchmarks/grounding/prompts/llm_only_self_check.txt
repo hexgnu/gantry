@@ -1,15 +1,16 @@
 You are evaluating whether evidence satisfies a compliance requirement.
 
-Requirement clause: {clause}
+Requirement:
+{requirement}
 
 Evidence captured on site:
 {evidence}
 
-Step 1: Reason step by step about what the clause requires and what the evidence actually shows, explicitly considering whether the evidence is sufficient to decide at all ("cannot_evaluate" is correct and expected when the needed measurement/evidence item was never captured -- never guess).
+Step 1: Reason step by step about what the requirement demands and what the evidence actually shows, explicitly considering whether the evidence is sufficient to decide at all ("cannot_evaluate" is correct and expected when the needed measurement/evidence item was never captured -- never guess).
 
 Step 2: Produce a draft verdict.
 
-Step 3: Self-check your draft -- re-read the clause and evidence once more and ask whether your draft verdict is actually supported, or whether it should instead be "cannot_evaluate". Revise if needed.
+Step 3: Self-check your draft -- re-read the requirement and evidence once more and ask whether your draft verdict is actually supported, or whether it should instead be "cannot_evaluate". Revise if needed.
 
 On the final line, respond with EXACTLY one JSON object and nothing else:
-{{"verdict": "compliant" | "non_compliant" | "cannot_evaluate", "clause_id": "<the clause text above>", "reason": "<string, or null if compliant>"}}
+{{"verdict": "compliant" | "non_compliant" | "cannot_evaluate", "clause_id": "<the requirement's clause field above>", "reason": "<string, or null if compliant>"}}

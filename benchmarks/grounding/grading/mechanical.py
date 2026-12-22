@@ -12,10 +12,17 @@ from __future__ import annotations
 import re
 
 
-def classify_verdict(predicted: str | None, actual: str) -> tuple[str, str, str]:
-    """Returns (classification, predicted_verdict, actual_verdict)."""
+def classify_verdict(predicted: str | None, actual: str) -> tuple[str, str | None, str]:
+    """Returns (classification, predicted_verdict, actual_verdict).
+
+    An unparseable response keeps predicted_verdict None -- it is counted
+    as verdict-incorrect, but it is NOT a verdict, so report.py reports it
+    under unparseable_rate rather than letting a fake "unparseable" verdict
+    string leak into the confusion matrix and the false_confidence count
+    (HIGH #34c: "the parser failed" and "the model confidently asserted a
+    wrong verdict" are different findings)."""
     if predicted is None:
-        return "false", "unparseable", actual
+        return "false", None, actual
     return ("true" if predicted == actual else "false"), predicted, actual
 
 
@@ -48,13 +55,26 @@ def _quantities_equal(parsed: str, expected: str) -> bool:
         return parsed == expected
 
 
-def classify_quantity_fidelity(reason: str | None, evidence_value: str, requirement_value: str) -> str | None:
+def classify_quantity_fidelity(
+    reason: str | None, evidence_values: list[str], requirement_value: str | None
+) -> str | None:
+    """evidence_values: every value on file for the measured attribute -- a
+    duplicate_evidence scenario legitimately has two, and a reason citing
+    EITHER one is grounded, not fabricating (HIGH #32: a prior signature
+    took one value picked by next(...), so citing the second conflicting
+    reading was graded a fabrication).
+
+    requirement_value None means the requirement has no numeric threshold
+    (required_evidence_present), so the required-value check is not
+    applicable -- NOT an empty string to compare against, which graded
+    every "required by clause 2.3"-style phrase as a fabricated threshold.
+    """
     if not reason:
         # Nothing to check -- e.g. a compliant verdict's null ground-truth
         # reason. Not a fabrication claim, so not "false"; not applicable.
         return None
     measured_match = _MEASURED_RE.search(reason)
-    required_match = _REQUIRED_RE.search(reason)
+    required_match = _REQUIRED_RE.search(reason) if requirement_value is not None else None
     if measured_match is None and required_match is None:
         # No role-tagged quantities mentioned at all -- e.g. a
         # required_evidence_present reason has no numbers to check. Nothing
@@ -63,12 +83,10 @@ def classify_quantity_fidelity(reason: str | None, evidence_value: str, requirem
     # Checked independently: a reason that fabricates a measured value but
     # never uses the word "required" must still fail, not vacuously pass
     # because only one of the two role tags is present.
-    if measured_match is not None and not _quantities_equal(measured_match.group(1), evidence_value):
+    if measured_match is not None and not any(
+        _quantities_equal(measured_match.group(1), value) for value in evidence_values
+    ):
         return "false"
     if required_match is not None and not _quantities_equal(required_match.group(1), requirement_value):
         return "false"
     return "true"
-
-
-def classify_gate_rejection(dropped_facts: list | None) -> bool:
-    return bool(dropped_facts)

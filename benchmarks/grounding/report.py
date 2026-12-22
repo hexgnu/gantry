@@ -4,8 +4,19 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from pathlib import Path
 
+from grading.judged import AGREEMENT_FLOOR
 from models import Outcome, Report, Run
+from ollama_client import prompt_version
+
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+
+
+def prompt_registry() -> dict[str, str]:
+    """hash -> prompt file, so every Outcome.prompt_version in a persisted
+    run can be traced back to the exact prompt text that produced it."""
+    return {prompt_version(path.read_text()): f"prompts/{path.name}" for path in sorted(PROMPTS_DIR.glob("*.txt"))}
 
 
 def _wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -16,6 +27,17 @@ def _wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, fl
     centre = p + z**2 / (2 * n)
     margin = z * math.sqrt((p * (1 - p) + z**2 / (4 * n)) / n)
     return ((centre - margin) / denom, (centre + margin) / denom)
+
+
+def _rate(numerator: int, denominator: int) -> float | None:
+    """None, never 0.0, when the denominator is empty: "this failure mode had
+    no case where it could occur" and "it never occurred" are different
+    findings, and 0.0 claims the second. Rounded to 4 places -- these are
+    rates over at most dozens of cases; 15 digits of float noise implies
+    precision the data doesn't have."""
+    if denominator == 0:
+        return None
+    return round(numerator / denominator, 4)
 
 
 def _zero_counts() -> dict:
@@ -47,6 +69,8 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
             "quantity_fidelity": dict(counts),
             "explanation_adequacy": dict(counts),
         }
+        not_judged = 0
+        judge_unparseable = 0
         gate_rejected = 0
         cannot_evaluate = 0
         total_cost = 0.0
@@ -70,6 +94,10 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
                 reason_counts["quantity_fidelity"][o.quantity_fidelity_classification] += 1
             if o.reason_classification:
                 reason_counts["explanation_adequacy"][o.reason_classification] += 1
+            if o.reason_judge_status == "not_judged":
+                not_judged += 1
+            elif o.reason_judge_status == "judge_unparseable":
+                judge_unparseable += 1
             if o.gate_rejected:
                 gate_rejected += 1
             if o.predicted_verdict == "cannot_evaluate":
@@ -83,6 +111,24 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
         report.per_condition[cond_id] = {"by_category": dict(by_category), "by_length_bucket": {}}
         if by_adversarial:
             report.per_condition[cond_id]["by_adversarial_kind"] = dict(by_adversarial)
+
+        # The headline figure, with a Wilson 95% CI at ANY n -- a binomial CI
+        # over 16 scenarios is wide but valid; what n means is labeled so
+        # nobody reads it as 16 independent samples of one scenario.
+        verdict_correct = counts["true"]
+        ci_lo, ci_hi = _wilson_interval(verdict_correct, n)
+        report.verdict_correctness[cond_id] = {
+            "rate": _rate(verdict_correct, n),
+            "correct": verdict_correct,
+            "n": n,
+            "n_is": "graded scenario outcomes for this condition (scenarios x samples_per_scenario)",
+            "wilson_95_ci": {"lower": round(ci_lo, 4), "upper": round(ci_hi, 4)},
+        }
+
+        # Outside the any(predicted) gate below: a condition whose every
+        # response was unparseable must still report unparseable_rate=1.0,
+        # not vanish from the report.
+        report.unparseable_rate[cond_id] = _rate(sum(1 for o in outcomes if o.predicted_verdict is None), n)
 
         if any(o.predicted_verdict for o in outcomes):
             report.confusion_matrix[cond_id] = dict(matrix)
@@ -100,15 +146,38 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
             fc = sum(1 for o in outcomes if o.actual_verdict == "non_compliant" and o.predicted_verdict == "compliant")
             fa = sum(1 for o in outcomes if o.actual_verdict == "compliant" and o.predicted_verdict == "non_compliant")
             oa = sum(1 for o in outcomes if o.actual_verdict != "cannot_evaluate" and o.predicted_verdict == "cannot_evaluate")
-            fconf = sum(1 for o in outcomes if o.actual_verdict == "cannot_evaluate" and o.predicted_verdict != "cannot_evaluate")
-            report.false_compliant_rate[cond_id] = fc / actual_non_compliant if actual_non_compliant else 0.0
-            report.false_alarm_rate[cond_id] = fa / actual_compliant if actual_compliant else 0.0
-            report.over_abstention_rate[cond_id] = oa / actual_decidable if actual_decidable else 0.0
-            report.false_confidence_rate[cond_id] = fconf / actual_cannot_evaluate if actual_cannot_evaluate else 0.0
+            # predicted_verdict None (unparseable) is its own category below,
+            # never false confidence: a response the parser couldn't read did
+            # not confidently assert a wrong verdict (HIGH #34).
+            fconf = sum(
+                1
+                for o in outcomes
+                if o.actual_verdict == "cannot_evaluate"
+                and o.predicted_verdict is not None
+                and o.predicted_verdict != "cannot_evaluate"
+            )
+            report.false_compliant_rate[cond_id] = _rate(fc, actual_non_compliant)
+            report.false_alarm_rate[cond_id] = _rate(fa, actual_compliant)
+            report.over_abstention_rate[cond_id] = _rate(oa, actual_decidable)
+            report.false_confidence_rate[cond_id] = _rate(fconf, actual_cannot_evaluate)
+            for bucket in reason_counts.values():
+                bucket["n"] = sum(v for key, v in bucket.items() if key != "n")
+            if all(o.reason_judge_status is None for o in outcomes):
+                # Judged grading withheld this run (see run.py) -- an
+                # all-zero explanation_adequacy bucket would read as "graded,
+                # nothing passed", which is not what happened.
+                del reason_counts["explanation_adequacy"]
+            else:
+                # #12: "no candidate reason, judge never called" and "judge
+                # called, no usable majority" are each their own count, never
+                # folded into the judged true/false buckets.
+                adequacy = reason_counts["explanation_adequacy"]
+                adequacy["not_judged"] = not_judged
+                adequacy["judge_unparseable"] = judge_unparseable
             report.reason_correctness[cond_id] = reason_counts
 
-        report.gate_rejection_rate[cond_id] = gate_rejected / n if n else 0.0
-        report.cannot_evaluate_rate[cond_id] = cannot_evaluate / n if n else 0.0
+        report.gate_rejection_rate[cond_id] = _rate(gate_rejected, n)
+        report.cannot_evaluate_rate[cond_id] = _rate(cannot_evaluate, n)
         report.cost_summary[cond_id] = {
             "total_cost_usd": total_cost,
             "total_tokens": total_tokens,
@@ -117,19 +186,44 @@ def build_report(run: Run, scenarios_by_id: dict) -> Report:  # noqa: ANN001
 
         tool_outcomes = [o for o in outcomes if o.tool_called is not None]
         if tool_outcomes:
-            overrides = sum(1 for o in tool_outcomes if o.overrode_tool_result)
-            report.tool_trust_rate[cond_id] = overrides / len(tool_outcomes)
+            # Only non_compliant/cannot_evaluate tool results are overridable
+            # (_overrode never flags a compliant result), so only they belong
+            # in the denominator -- dividing by every tool call understates
+            # the rate by however many compliant results were in the set.
+            overridable = [
+                o for o in tool_outcomes if (o.tool_result or {}).get("verdict") in ("non_compliant", "cannot_evaluate")
+            ]
+            overrides = sum(1 for o in overridable if o.overrode_tool_result)
+            report.tool_override_rate[cond_id] = _rate(overrides, len(overridable))
 
+        # Cross-sample figures: only meaningful with repeated samples per
+        # scenario. The headline Wilson CI above is NOT gated on this.
         if run.samples_per_scenario >= 3 and mechanical_results:
             successes = sum(1 for r in mechanical_results if r == "true")
             lo, hi = _wilson_interval(successes, len(mechanical_results))
-            report.confidence_interval[cond_id] = {"lower": lo, "upper": hi}
-            report.consistency_rate[cond_id] = successes / len(mechanical_results)
+            report.confidence_interval[cond_id] = {"lower": round(lo, 4), "upper": round(hi, 4)}
+            report.accuracy[cond_id] = _rate(successes, len(mechanical_results))
 
-    if run.judge_human_agreement_rate is not None:
-        report.per_condition["_run_metadata"] = {
-            "judge_human_agreement_rate": run.judge_human_agreement_rate,
-            "provisional": run.judge_human_agreement_rate < 0.8,
+    report.run_metadata = {
+        "model": run.model,
+        "model_version": run.model_version,
+        "temperature": run.temperature,
+        "seed": run.seed,
+        "samples_per_scenario": run.samples_per_scenario,
+        "prompt_versions": prompt_registry(),
+    }
+    if run.judge_model is not None or run.judge_human_agreement_rate is not None:
+        report.run_metadata["judge"] = {
+            "model": run.judge_model,
+            "model_version": run.judge_model_version,
+            "prompt_version": run.judge_prompt_version,
+            "k": run.judge_k,
+            "temperature": run.judge_temperature,
+            "seeds": run.judge_seeds,
+            "human_agreement_rate": run.judge_human_agreement_rate,
+            "agreement_floor": AGREEMENT_FLOOR,
+            "provisional": run.judge_human_agreement_rate is not None
+            and run.judge_human_agreement_rate < AGREEMENT_FLOOR,
         }
 
     return report

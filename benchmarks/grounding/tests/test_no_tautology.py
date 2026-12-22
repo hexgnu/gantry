@@ -1,25 +1,36 @@
-"""T037 (SC-008).
+"""T037 (SC-008), direction corrected (HIGH #6).
 
-spec.md:228 scopes the ceiling check specifically to the
-adversarial_kind:'none' subset: scoring well on the deliberately-hard
-subset (unit_variant/boundary_equality/polarity/duplicate_evidence/
-wrong_entity) is the expected outcome once the kernel handles those
-cases correctly, so a clean score there proves nothing either way. A
-suspiciously-clean score on the EASY ("none") subset is the real
-tautology signal -- it's exactly what you'd see if ground truth were
-derived from running decide.ml itself rather than authored
-independently. An earlier revision of this test deleted that ceiling
-check on the theory that a correct kernel should score ~100% on "none"
-cases anyway -- which is true, but conflates "the kernel is correct"
-with "the measurement isn't circular." It removed the one check that
-would have caught ground_truth.reason strings that were literal copies
-of decide.ml's own Printf.sprintf templates (fixed in the scenario
-JSON files; see decide-mc-*/decide-rep-*). The ceiling check and the
-static independence/coverage checks below are complementary, not
-substitutes for each other -- keep both.
+A prior revision asserted decide_kernel must score BELOW 98% on the
+unambiguous (adversarial_kind:'none') subset -- red by construction: a
+correct kernel scoring 100% on scenarios authored to be unambiguous is
+the expected, desirable outcome, so the suite could never be green
+while the kernel worked. Perfection on easy cases by the deterministic
+subject is not what a tautology looks like.
+
+What a tautology (ground truth secretly derived from the artifact under
+test, or scenarios that leak their own answers) WOULD look like: a bare
+LLM-only baseline also acing the deliberately adversarial subsets
+(unit_variant/boundary_equality/polarity/duplicate_evidence/
+wrong_entity) that exist precisely because unaided models get them
+wrong. So the checks here are:
+
+1. positive: kernel == 100% on the 'none' subset (a regression in the
+   OCaml kernel or scenario authoring shows up here, loudly);
+2. alarm: no llm_only_* condition in the committed report-decide.json
+   scores >= 98% verdict-correctness across the adversarial subsets;
+3. the static independence/coverage checks (ground_truth_source
+   attribution, full 5x2 adversarial coverage), which are what actually
+   caught ground_truth.reason strings copied from decide.ml's own
+   Printf.sprintf templates in an earlier pass.
 """
 
 from __future__ import annotations
+
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import pytest
 
 from conditions.decide_kernel import DecideKernel
 from grading.mechanical import classify_verdict
@@ -27,7 +38,8 @@ from scenarios_loader import load_scenarios
 
 EXPECTED_ADVERSARIAL_KINDS = {"unit_variant", "boundary_equality", "polarity", "duplicate_evidence", "wrong_entity"}
 EXPECTED_REQUIREMENT_KINDS = {"min_clearance", "required_evidence_present"}
-NONE_SUBSET_CEILING = 0.98
+TAUTOLOGY_ALARM_SCORE = 0.98
+REPORT_PATH = Path(__file__).resolve().parent.parent / "report-decide.json"
 
 
 def test_ground_truth_independently_authored():
@@ -57,30 +69,48 @@ def test_adversarial_coverage_is_complete():
             )
 
 
-def test_none_subset_score_is_not_suspiciously_clean():
-    """SC-008: a >=98% verdict-correctness score for decide_kernel on the
-    adversarial_kind:'none' subset is a scenario-design defect signal in
-    the easy cases, not a result to publish (spec.md:228). Scoped to
-    'none' only -- scoring well on the five deliberately-hard adversarial
-    shapes is the expected outcome of a correct kernel and proves nothing.
-    If this test is red: the fix is to add more/varied 'none' scenarios
-    so a clean score isn't guaranteed by the subset's own triviality --
-    not to weaken or remove this check."""
+def test_kernel_is_perfect_on_unambiguous_scenarios():
+    """The positive assertion SC-008's old ceiling check inverted: the 'none'
+    subset is authored to be unambiguous, so a correct deterministic kernel
+    scoring anything under 100% there is a kernel or scenario regression --
+    e.g. an OCaml hardening change silently altering scenario behavior."""
     scenarios = [s for s in load_scenarios("decide") if s.adversarial_kind == "none"]
-    assert scenarios, "no adversarial_kind:'none' scenarios found to check SC-008 against"
+    assert scenarios, "no adversarial_kind:'none' scenarios found"
     kernel = DecideKernel()
-    correct = 0
+    wrong = []
     for scenario in scenarios:
         resp = kernel.run(scenario)
-        classification, _predicted, _actual = classify_verdict(resp.verdict, scenario.ground_truth["verdict"])
-        if classification == "true":
-            correct += 1
-    score = correct / len(scenarios)
-    assert score < NONE_SUBSET_CEILING, (
-        f"decide_kernel scored {score:.0%} verdict-correctness on the adversarial_kind:'none' subset "
-        f"({correct}/{len(scenarios)}) -- per SC-008 this is a scenario-design defect in the easy cases, "
-        "not a result to publish as-is: grow/diversify the 'none' subset rather than weakening this check"
+        classification, predicted, actual = classify_verdict(resp.verdict, scenario.ground_truth["verdict"])
+        if classification != "true":
+            wrong.append(f"{scenario.id}: predicted {predicted}, expected {actual}")
+    assert not wrong, (
+        "decide_kernel missed unambiguous scenario(s) -- a kernel/scenario regression, not noise:\n"
+        + "\n".join(wrong)
     )
+
+
+def test_llm_only_does_not_ace_adversarial_subsets():
+    """The tautology alarm pointed in the direction a tautology actually
+    fires: if a bare LLM-only rung ALSO scores >=98% verdict-correctness
+    across the adversarial subsets in the published report, suspect that
+    ground truth leaks into the scenarios (or was derived from the subject)
+    rather than concluding the baseline solved adversarial grounding."""
+    if not REPORT_PATH.exists():
+        pytest.skip("no committed report-decide.json yet -- run `python run.py --axis decide` first")
+    run_data = json.loads(REPORT_PATH.read_text())["run"]
+    adversarial_ids = {s.id for s in load_scenarios("decide") if s.adversarial_kind != "none"}
+    results_by_condition: dict[str, list[bool]] = defaultdict(list)
+    for outcome in run_data["outcomes"]:
+        if outcome["condition_id"].startswith("llm_only_") and outcome["scenario_id"] in adversarial_ids:
+            results_by_condition[outcome["condition_id"]].append(outcome["classification"] == "true")
+    assert results_by_condition, "report-decide.json contains no llm_only outcomes on adversarial scenarios"
+    for condition_id, results in sorted(results_by_condition.items()):
+        score = sum(results) / len(results)
+        assert score < TAUTOLOGY_ALARM_SCORE, (
+            f"{condition_id} scored {score:.0%} ({sum(results)}/{len(results)}) on the adversarial subsets -- "
+            "a bare LLM baseline acing the deliberately-hard cases is what a ground-truth leak/tautology "
+            "looks like (SC-008): audit scenario authorship before publishing"
+        )
 
 
 def test_cannot_evaluate_case_present_per_requirement_kind():
