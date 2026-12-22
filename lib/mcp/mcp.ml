@@ -30,31 +30,25 @@ let optional_string fields k : string option = match field fields k with Some (`
 let optional_timestamp fields k : float option = match field fields k with Some (`Float f) -> Some f | Some (`Int i) -> Some (float_of_int i) | _ -> None
 let optional_int fields k : int option = match field fields k with Some (`Int i) -> Some i | _ -> None
 
-let pc_to_string = function
-  | Core.Measured -> "measured"
-  | Core.Attested -> "attested"
-  | Core.Derived -> "derived"
-  | Core.Llm_extracted -> "llm_extracted"
-
-let pc_of_string = function
-  | "measured" -> Some Core.Measured
-  | "attested" -> Some Core.Attested
-  | "derived" -> Some Core.Derived
-  | "llm_extracted" -> Some Core.Llm_extracted
-  | _ -> None
-
 let value_kind_to_string = function Factlog.Str_kind -> "string" | Num_kind -> "number" | Bool_kind -> "boolean" | Enum_kind -> "enum"
 
-(* The wire value is always a JSON string/number/boolean per mcp-tools.md
-   (unlike bin/decide's internal decimal-string-only convention) --
-   this tool surface is the public MCP contract, not an internal
-   subprocess wire format, so it follows mcp-tools.md's own typing. *)
+(* The wire value is a JSON string/number/boolean per mcp-tools.md -- a
+   JSON int converts to [Core.Num] exactly (string_of_int is lossless),
+   but a JSON float is rejected outright rather than converted: OCaml's
+   float can't represent an arbitrary decimal exactly, and routing it
+   through [Printf.sprintf "%g"] silently truncates to 6 significant
+   digits before parsing, corrupting the asserted value with no error
+   (ADR-0022 forbids float in exactly this kind of replay-sensitive
+   path). A fractional numeric value must be sent as a decimal string
+   instead. *)
 let value_of_json (j : Yojson.Safe.t option) : (Core.value, decode_error) result =
   match j with
   | Some (`String s) -> Ok (Core.Str s)
   | Some (`Int i) -> ( match Core.decimal_of_string (string_of_int i) with Some d -> Ok (Core.Num d) | None -> Error (decode_error "invalid_value"))
-  | Some (`Float f) -> (
-      match Core.decimal_of_string (Printf.sprintf "%g" f) with Some d -> Ok (Core.Num d) | None -> Error (decode_error "invalid_value"))
+  | Some (`Float _) ->
+      Error
+        (decode_error "invalid_value"
+           ~message:"numeric value arrived as a JSON float, which cannot represent an exact decimal -- send it as a decimal string instead (e.g. \"3.14\")")
   | Some (`Bool b) -> Ok (Core.Bool b)
   | Some _ -> Error (decode_error "invalid_field" ~message:"value must be a string, number, or boolean")
   | None -> Error (decode_error "missing_field" ~message:"value is required")
@@ -69,7 +63,9 @@ let pc_of_json fields k ~default : (Core.provenance_class, decode_error) result 
   match field fields k with
   | None -> ( match default with Some d -> Ok d | None -> Error (decode_error "missing_field" ~message:(Printf.sprintf "%s is required" k)))
   | Some (`String s) -> (
-      match pc_of_string s with Some pc -> Ok pc | None -> Error (decode_error "invalid_field" ~message:(Printf.sprintf "unrecognized provenance_class %S" s)))
+      match Core.provenance_class_of_string s with
+      | Some pc -> Ok pc
+      | None -> Error (decode_error "invalid_field" ~message:(Printf.sprintf "unrecognized provenance_class %S" s)))
   | Some _ -> Error (decode_error "invalid_field" ~message:(Printf.sprintf "%s must be a string" k))
 
 let assert_error_to_json (e : Factlog.assert_error) : Yojson.Safe.t =
@@ -92,22 +88,22 @@ let assert_error_to_json (e : Factlog.assert_error) : Yojson.Safe.t =
   | Factlog.Missing_source_span { declared; effective } ->
       base "missing_source_span"
         [
-          ("declared_provenance_class", `String (pc_to_string declared));
-          ("effective_provenance_class", `String (pc_to_string effective));
+          ("declared_provenance_class", `String (Core.provenance_class_to_string declared));
+          ("effective_provenance_class", `String (Core.provenance_class_to_string effective));
           ("retry_instruction", `String "resubmit with source_span.quote set to the exact substring of source_span.source_text that supports this value");
         ]
   | Factlog.Quote_not_in_source { declared; effective } ->
       base "quote_not_in_source"
         [
-          ("declared_provenance_class", `String (pc_to_string declared));
-          ("effective_provenance_class", `String (pc_to_string effective));
+          ("declared_provenance_class", `String (Core.provenance_class_to_string declared));
+          ("effective_provenance_class", `String (Core.provenance_class_to_string effective));
           ("retry_instruction", `String "source_span.quote must be a literal substring of source_span.source_text");
         ]
   | Factlog.Value_not_supported_by_quote { declared; effective } ->
       base "value_not_supported_by_quote"
         [
-          ("declared_provenance_class", `String (pc_to_string declared));
-          ("effective_provenance_class", `String (pc_to_string effective));
+          ("declared_provenance_class", `String (Core.provenance_class_to_string declared));
+          ("effective_provenance_class", `String (Core.provenance_class_to_string effective));
           ("retry_instruction", `String "source_span.quote must itself contain the asserted value");
         ]
 
@@ -117,7 +113,7 @@ let fact_view_to_json (v : Factlog.fact_view) : Yojson.Safe.t =
       ("value", value_to_json v.value);
       ("transaction_id", `Int v.transaction_id);
       ("timestamp", `Float v.timestamp);
-      ("provenance_class", `String (pc_to_string v.provenance_class));
+      ("provenance_class", `String (Core.provenance_class_to_string v.provenance_class));
       ("asof", `Float v.asof);
       ("valid_until", match v.valid_until with Some f -> `Float f | None -> `Null);
       ("stale", `Bool v.stale);
@@ -140,7 +136,7 @@ let assert_ok_to_json (ok : Factlog.assert_ok) : Yojson.Safe.t =
         [
           ("transaction_id", `Int ok.transaction_id);
           ("timestamp", `Float ok.timestamp);
-          ("effective_provenance_class", `String (pc_to_string f.af_effective_provenance_class));
+          ("effective_provenance_class", `String (Core.provenance_class_to_string f.af_effective_provenance_class));
         ]
   | facts ->
       `Assoc
@@ -155,7 +151,7 @@ let assert_ok_to_json (ok : Factlog.assert_ok) : Yojson.Safe.t =
                      [
                        ("entity", `String f.af_entity);
                        ("attribute", `String f.af_attribute);
-                       ("effective_provenance_class", `String (pc_to_string f.af_effective_provenance_class));
+                       ("effective_provenance_class", `String (Core.provenance_class_to_string f.af_effective_provenance_class));
                      ])
                  facts) );
         ]
@@ -198,7 +194,7 @@ let handle_get_history (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) 
                      ("transaction_id", `Int h.h_transaction_id);
                      ("timestamp", `Float h.h_timestamp);
                      ("caller_identity", `String h.h_caller_identity);
-                     ("provenance_class", `String (pc_to_string h.h_provenance_class));
+                     ("provenance_class", `String (Core.provenance_class_to_string h.h_provenance_class));
                      ("asof", `Float h.h_asof);
                      ("valid_until", match h.h_valid_until with Some f -> `Float f | None -> `Null);
                    ])
@@ -219,7 +215,7 @@ let handle_get_provenance (t : Factlog.t) (fields : (string * Yojson.Safe.t) lis
           (("caller_identity", `String p.caller_identity)
           :: ("timestamp", `Float p.timestamp)
           :: ("transaction_id", `Int p.transaction_id)
-          :: ("provenance_class", `String (pc_to_string p.provenance_class))
+          :: ("provenance_class", `String (Core.provenance_class_to_string p.provenance_class))
           :: ("asof", `Float p.asof)
           :: ("valid_until", (match p.valid_until with Some f -> `Float f | None -> `Null))
           :: (match p.supersedes with Some pf -> [ ("supersedes", pf_json pf) ] | None -> [])
@@ -228,11 +224,17 @@ let handle_get_provenance (t : Factlog.t) (fields : (string * Yojson.Safe.t) lis
 let handle_find_entities (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) : (Yojson.Safe.t, decode_error) result =
   let entity_prefix = optional_string fields "entity_prefix" in
   let attribute = optional_string fields "attribute" in
-  let attribute_value = match field fields "attribute_value" with Some j -> ( match value_of_json (Some j) with Ok v -> Some v | Error _ -> None) | None -> None in
-  if entity_prefix = None && attribute = None then Error (decode_error "invalid_field" ~message:"at least one filter (entity_prefix or attribute) is required")
-  else
+  let run attribute_value =
     let entities, truncated = Factlog.find_entities t ~entity_prefix ~attribute ~attribute_value ~max_results:1000 in
     Ok (`Assoc [ ("entities", `List (List.map (fun e -> `String e) entities)); ("truncated", `Bool truncated) ])
+  in
+  match field fields "attribute_value" with
+  | Some _ when attribute = None -> Error (decode_error "invalid_field" ~message:"attribute_value requires attribute")
+  | Some j -> value_of_json (Some j) >>= fun v -> run (Some v)
+  | None ->
+      if entity_prefix = None && attribute = None then
+        Error (decode_error "invalid_field" ~message:"at least one filter (entity_prefix or attribute) is required")
+      else run None
 
 let handle_describe_schema (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) ~(caller_identity : string) : (Yojson.Safe.t, decode_error) result =
   let attribute = optional_string fields "attribute" in
@@ -250,11 +252,11 @@ let handle_describe_schema (t : Factlog.t) (fields : (string * Yojson.Safe.t) li
                      ("value_kind", `String (value_kind_to_string e.sv_value_kind));
                      ("allowed_values", (match e.sv_allowed_values with Some vs -> `List (List.map (fun v -> `String v) vs) | None -> `Null));
                      ("unit", (match e.sv_unit with Some u -> `String u | None -> `Null));
-                     ("max_provenance_class", (match e.sv_max_provenance_class with Some pc -> `String (pc_to_string pc) | None -> `Null));
+                     ("max_provenance_class", (match e.sv_max_provenance_class with Some pc -> `String (Core.provenance_class_to_string pc) | None -> `Null));
                      ("schema_version", `String schema_version);
                    ])
                entries) );
-        ("caller_channel_max_provenance_class", `String (pc_to_string (Option.value caller_max ~default:Core.Llm_extracted)));
+        ("caller_channel_max_provenance_class", `String (Core.provenance_class_to_string (Option.value caller_max ~default:Core.Llm_extracted)));
       ])
 
 (* --- entry point --- *)
@@ -290,7 +292,11 @@ let run_assert_fact (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) : Y
       match Factlog.assert_fact t ~caller_identity ~idempotency_key ~source_text input with
       | Ok ok -> ok_envelope (assert_ok_to_json ok)
       | Error `Missing_caller_identity -> err_envelope (`Assoc [ ("error", `String "missing_field"); ("message", `String "caller_identity is required") ])
-      | Error (`Fact e) -> err_envelope (assert_error_to_json e))
+      | Error (`Fact e) ->
+          err_envelope
+            (match assert_error_to_json e with
+            | `Assoc fs -> `Assoc (("entity", `String entity) :: ("attribute", `String attribute) :: fs)
+            | other -> other))
 
 let run_assert_facts (t : Factlog.t) (fields : (string * Yojson.Safe.t) list) : Yojson.Safe.t =
   let result =
@@ -357,9 +363,11 @@ let handle (t : Factlog.t) (now : float) (envelope : Yojson.Safe.t) : Yojson.Saf
           | "get_history" -> ( match handle_get_history t fields with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
           | "get_provenance" -> ( match handle_get_provenance t fields with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
           | "find_entities" -> ( match handle_find_entities t fields with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
-          | "describe_schema" ->
-              let caller_identity = Option.value (optional_string fields "caller_identity") ~default:"" in
-              ( match handle_describe_schema t fields ~caller_identity with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e))
+          | "describe_schema" -> (
+              match require_string fields "caller_identity" with
+              | Error e -> err_envelope (error_to_json e)
+              | Ok caller_identity -> (
+                  match handle_describe_schema t fields ~caller_identity with Ok r -> ok_envelope r | Error e -> err_envelope (error_to_json e)))
           | other -> err_envelope (`Assoc [ ("error", `String "unknown_tool"); ("message", `String (Printf.sprintf "unknown tool %S" other)) ]))
       | Some (`String _), _ -> err_envelope (`Assoc [ ("error", `String "invalid_field"); ("message", `String "params must be a JSON object") ])
       | _ -> err_envelope (`Assoc [ ("error", `String "missing_field"); ("message", `String "tool is required") ]))

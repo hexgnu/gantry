@@ -18,11 +18,32 @@ import { z } from "zod";
 
 const BIN_MCP_PATH = process.env.GANTRY_BIN_MCP_PATH ?? "../../_build/default/bin/mcp/main.exe";
 
+// bin/mcp is a strict one-line-in, one-line-out loop with no request
+// IDs -- responses come back in the same order requests were sent, so
+// a simple FIFO queue of pending calls is what keeps a response
+// matched to its own request even if the MCP client pipelines calls.
+type PendingCall = { resolve: (line: string) => void; reject: (err: Error) => void };
+const pending: PendingCall[] = [];
+
+// Once the child has exited, every pending call (it will never see a
+// matching response line) and every future call (writing to a dead
+// child's stdin either throws EPIPE or silently queues forever) must
+// fail immediately and explicitly, not hang -- "pure pass-through"
+// still means the shim owns detecting that there's no one to pass
+// through to.
+let deathReason: Error | null = null;
+
 function startFactlog(): ChildProcessByStdio<Writable, Readable, null> {
   const child = spawn(BIN_MCP_PATH, [], { stdio: ["pipe", "pipe", "inherit"] });
   child.on("error", (err) => {
     // eslint-disable-next-line no-console
     console.error(`failed to spawn bin/mcp at ${BIN_MCP_PATH}:`, err);
+    deathReason = err instanceof Error ? err : new Error(String(err));
+    while (pending.length > 0) pending.shift()!.reject(deathReason);
+  });
+  child.on("exit", (code, signal) => {
+    deathReason = new Error(`bin/mcp exited (code=${code ?? "null"}, signal=${signal ?? "null"})`);
+    while (pending.length > 0) pending.shift()!.reject(deathReason);
   });
   return child;
 }
@@ -30,24 +51,23 @@ function startFactlog(): ChildProcessByStdio<Writable, Readable, null> {
 const factlog = startFactlog();
 const rl = createInterface({ input: factlog.stdout });
 
-// bin/mcp is a strict one-line-in, one-line-out loop with no request
-// IDs -- responses come back in the same order requests were sent, so
-// a simple FIFO queue of pending promises is what keeps a response
-// matched to its own request even if the MCP client pipelines calls.
-const pending: Array<(line: string) => void> = [];
 rl.on("line", (line) => {
-  const resolve = pending.shift();
-  if (resolve) resolve(line);
+  const call = pending.shift();
+  if (call) call.resolve(line);
 });
 
 function callFactlog(tool: string, params: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: unknown }> {
+  if (deathReason) return Promise.reject(deathReason);
   return new Promise((resolve, reject) => {
-    pending.push((line) => {
-      try {
-        resolve(JSON.parse(line));
-      } catch (err) {
-        reject(err);
-      }
+    pending.push({
+      resolve: (line) => {
+        try {
+          resolve(JSON.parse(line));
+        } catch (err) {
+          reject(err as Error);
+        }
+      },
+      reject,
     });
     factlog.stdin.write(JSON.stringify({ tool, params }) + "\n");
   });
@@ -79,7 +99,7 @@ server.registerTool(
       attribute: z.string().describe("MUST be a name declared in the Attribute Schema; see describe_schema"),
       value: anyValue.describe("MUST match that attribute's declared value_kind"),
       caller_identity: z.string(),
-      provenance_class: z.enum(["measured", "attested", "derived", "llm_extracted"]).describe("a declaration, not a grant -- can only be downgraded, never upgraded"),
+      provenance_class: z.string().describe("measured | attested | derived | llm_extracted -- a declaration, not a grant: can only be downgraded, never upgraded"),
       asof: z.number().optional(),
       valid_until: z.number().optional(),
       idempotency_key: z.string().optional(),
@@ -102,7 +122,7 @@ server.registerTool(
           entity: z.string(),
           attribute: z.string(),
           value: anyValue,
-          provenance_class: z.enum(["measured", "attested", "derived", "llm_extracted"]),
+          provenance_class: z.string(),
           asof: z.number().optional(),
           valid_until: z.number().optional(),
           quote: z.string().optional(),

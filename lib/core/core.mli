@@ -42,6 +42,9 @@ type value =
 
 val string_of_value : value -> string
 
+val provenance_class_to_string : provenance_class -> string
+val provenance_class_of_string : string -> provenance_class option
+
 type _ term
 
 (* [value] is optional: [None] means the caller/decoder had no honest

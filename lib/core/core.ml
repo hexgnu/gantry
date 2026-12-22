@@ -70,6 +70,19 @@ let string_of_value = function
   | Num d -> string_of_decimal d
   | Bool b -> string_of_bool b
 
+let provenance_class_to_string = function
+  | Measured -> "measured"
+  | Attested -> "attested"
+  | Derived -> "derived"
+  | Llm_extracted -> "llm_extracted"
+
+let provenance_class_of_string = function
+  | "measured" -> Some Measured
+  | "attested" -> Some Attested
+  | "derived" -> Some Derived
+  | "llm_extracted" -> Some Llm_extracted
+  | _ -> None
+
 (* The GADT: note there is no constructor here that lets you build a
    [grounded term] directly. The only way to get one is [ground] below.
    [Raw.value] is [value option], not [value] -- a decoder that couldn't
@@ -124,11 +137,7 @@ let describe_grounded (term : grounded term) : string =
   | Fact { entity; attribute; value; provenance; _ } ->
       Printf.sprintf "%s.%s = %s (asserted_by=%s, class=%s)" entity attribute
         (string_of_value value) provenance.asserted_by
-        (match provenance.provenance_class with
-        | Measured -> "measured"
-        | Attested -> "attested"
-        | Derived -> "derived"
-        | Llm_extracted -> "llm_extracted")
+        (provenance_class_to_string provenance.provenance_class)
 
 (* Accessors, not the [Fact] constructor itself, are what core.mli exposes
    to callers outside this module -- [Fact] and [proof_of_currency]'s

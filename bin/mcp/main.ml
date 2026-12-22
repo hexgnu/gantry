@@ -26,13 +26,6 @@ let default_schema_json =
     ]
   }|}
 
-let pc_of_string = function
-  | "measured" -> Some Core.Measured
-  | "attested" -> Some Core.Attested
-  | "derived" -> Some Core.Derived
-  | "llm_extracted" -> Some Core.Llm_extracted
-  | _ -> None
-
 let value_kind_of_string = function
   | "string" -> Some Factlog.Str_kind
   | "number" -> Some Factlog.Num_kind
@@ -40,53 +33,85 @@ let value_kind_of_string = function
   | "enum" -> Some Factlog.Enum_kind
   | _ -> None
 
+(* A malformed schema/channel config is an operator mistake caught at
+   startup, not something to silently paper over: dropping a bad entry
+   (the prior behavior) would start the server with a schema missing
+   attributes the operator thought they'd configured, rejecting every
+   assert_fact against them with no indication why. Fail fast instead. *)
 let config_of_json (j : Yojson.Safe.t) : Factlog.config =
+  let fail msg = failwith (Printf.sprintf "malformed schema config: %s" msg) in
   match j with
   | `Assoc fields ->
-      let schema_version = match List.assoc_opt "schema_version" fields with Some (`String s) -> s | _ -> "unversioned" in
+      let schema_version =
+        match List.assoc_opt "schema_version" fields with
+        | Some (`String s) -> s
+        | Some _ -> fail "schema_version must be a string"
+        | None -> fail "schema_version is required"
+      in
       let attributes =
         match List.assoc_opt "attributes" fields with
         | Some (`List items) ->
-            List.filter_map
+            List.map
               (fun item ->
                 match item with
                 | `Assoc af -> (
                     match (List.assoc_opt "attribute" af, List.assoc_opt "value_kind" af) with
                     | Some (`String attribute), Some (`String vk) -> (
                         match value_kind_of_string vk with
-                        | None -> None
+                        | None -> fail (Printf.sprintf "attribute %S has unrecognized value_kind %S" attribute vk)
                         | Some value_kind ->
                             let allowed_values =
                               match List.assoc_opt "allowed_values" af with
-                              | Some (`List vs) -> Some (List.filter_map (function `String s -> Some s | _ -> None) vs)
-                              | _ -> None
+                              | None -> None
+                              | Some (`List vs) ->
+                                  Some
+                                    (List.map
+                                       (function `String s -> s | _ -> fail (Printf.sprintf "attribute %S: allowed_values must be strings" attribute))
+                                       vs)
+                              | Some _ -> fail (Printf.sprintf "attribute %S: allowed_values must be a list" attribute)
                             in
-                            let unit_ = match List.assoc_opt "unit" af with Some (`String u) -> Some u | _ -> None in
+                            let unit_ =
+                              match List.assoc_opt "unit" af with
+                              | None -> None
+                              | Some (`String u) -> Some u
+                              | Some _ -> fail (Printf.sprintf "attribute %S: unit must be a string" attribute)
+                            in
                             let max_provenance_class =
-                              match List.assoc_opt "max_provenance_class" af with Some (`String s) -> pc_of_string s | _ -> None
+                              match List.assoc_opt "max_provenance_class" af with
+                              | None -> None
+                              | Some (`String s) -> (
+                                  match Core.provenance_class_of_string s with
+                                  | Some pc -> Some pc
+                                  | None -> fail (Printf.sprintf "attribute %S has unrecognized max_provenance_class %S" attribute s))
+                              | Some _ -> fail (Printf.sprintf "attribute %S: max_provenance_class must be a string" attribute)
                             in
-                            Some Factlog.{ attribute; value_kind; allowed_values; unit_; max_provenance_class })
-                    | _ -> None)
-                | _ -> None)
+                            Factlog.{ attribute; value_kind; allowed_values; unit_; max_provenance_class })
+                    | _ -> fail "each attribute entry requires attribute and value_kind")
+                | _ -> fail "each attribute entry must be a JSON object")
               items
-        | _ -> []
+        | None -> []
+        | Some _ -> fail "attributes must be a list"
       in
       let caller_channels =
         match List.assoc_opt "caller_channels" fields with
         | Some (`List items) ->
-            List.filter_map
+            List.map
               (fun item ->
                 match item with
                 | `Assoc cf -> (
                     match (List.assoc_opt "caller_identity" cf, List.assoc_opt "max_provenance_class" cf) with
-                    | Some (`String id), Some (`String pcs) -> Option.map (fun pc -> (id, pc)) (pc_of_string pcs)
-                    | _ -> None)
-                | _ -> None)
+                    | Some (`String id), Some (`String pcs) -> (
+                        match Core.provenance_class_of_string pcs with
+                        | Some pc -> (id, pc)
+                        | None -> fail (Printf.sprintf "caller_channel %S has unrecognized max_provenance_class %S" id pcs))
+                    | _ -> fail "each caller_channel entry requires caller_identity and max_provenance_class")
+                | _ -> fail "each caller_channel entry must be a JSON object")
               items
-        | _ -> []
+        | None -> []
+        | Some _ -> fail "caller_channels must be a list"
       in
       Factlog.{ schema_version; attributes; caller_channels }
-  | _ -> Factlog.{ schema_version = "unversioned"; attributes = []; caller_channels = [] }
+  | _ -> fail "config must be a JSON object"
 
 let load_config ~(schema_path : string option) : Factlog.config =
   let raw =

@@ -54,19 +54,6 @@ let contains_substring ~needle haystack =
     let rec loop i = if i + nlen > hlen then false else if String.sub haystack i nlen = needle then true else loop (i + 1) in
     loop 0
 
-let pc_to_string = function
-  | Core.Measured -> "measured"
-  | Core.Attested -> "attested"
-  | Core.Derived -> "derived"
-  | Core.Llm_extracted -> "llm_extracted"
-
-let pc_of_string = function
-  | "measured" -> Some Core.Measured
-  | "attested" -> Some Core.Attested
-  | "derived" -> Some Core.Derived
-  | "llm_extracted" -> Some Core.Llm_extracted
-  | _ -> None
-
 let pc_rank = function Core.Llm_extracted -> 0 | Core.Derived -> 1 | Core.Attested -> 2 | Core.Measured -> 3
 let pc_min a b = if pc_rank a <= pc_rank b then a else b
 
@@ -101,7 +88,7 @@ let fact_row_to_json ((entity, attribute, row) : string * string * fact_row) : Y
       ("entity", `String entity);
       ("attribute", `String attribute);
       ("value", value_to_json row.value);
-      ("provenance_class", `String (pc_to_string row.provenance_class));
+      ("provenance_class", `String (Core.provenance_class_to_string row.provenance_class));
       ("asof", `Float row.asof);
       ("valid_until", match row.valid_until with Some v -> `Float v | None -> `Null);
     ]
@@ -128,14 +115,23 @@ let apply_transaction (t : t) (tx_id : int) (tx : transaction_row) (rows : (stri
     rows;
   if tx_id >= t.next_tx_id then t.next_tx_id <- tx_id + 1
 
+(* A line that fails to parse, or parses but doesn't match the committed-
+   transaction shape, is corrupt durable state -- crash with a specific,
+   actionable message (line number + what was wrong) rather than either
+   an opaque [Yojson.Json_error] stack trace or (worse) silently
+   skipping the line and losing the facts it recorded. *)
 let replay_log (t : t) (log_path : string) : unit =
-  if Sys.file_exists log_path then
+  if Sys.file_exists log_path then begin
     let ic = open_in log_path in
+    let line_no = ref 0 in
+    let corrupt msg = failwith (Printf.sprintf "%s:%d: corrupt log entry: %s" log_path !line_no msg) in
     (try
        while true do
          let line = input_line ic in
-         if String.trim line <> "" then
-           match Yojson.Safe.from_string line with
+         incr line_no;
+         if String.trim line <> "" then begin
+           let json = try Yojson.Safe.from_string line with Yojson.Json_error msg -> corrupt msg in
+           match json with
            | `Assoc fields -> (
                match
                  ( List.assoc_opt "tx_id" fields,
@@ -145,7 +141,7 @@ let replay_log (t : t) (log_path : string) : unit =
                with
                | Some (`Int tx_id), Some (`Float timestamp), Some (`String caller_identity), Some (`List facts) ->
                    let rows =
-                     List.filter_map
+                     List.map
                        (fun f ->
                          match f with
                          | `Assoc ff -> (
@@ -163,21 +159,24 @@ let replay_log (t : t) (log_path : string) : unit =
                                  Some (`String pcs),
                                  Some (`Float asof),
                                  Some vu ) -> (
-                                 match (value_of_json vj, pc_of_string pcs) with
+                                 match (value_of_json vj, Core.provenance_class_of_string pcs) with
                                  | Some value, Some provenance_class ->
-                                     let valid_until = match vu with `Float f -> Some f | _ -> None in
-                                     Some (entity, attribute, { value; provenance_class; asserted_by = caller_identity; asof; valid_until })
-                                 | _ -> None)
-                             | _ -> None)
-                         | _ -> None)
+                                     let valid_until = match vu with `Float f -> Some f | `Null -> None | _ -> corrupt "valid_until must be a float or null" in
+                                     (entity, attribute, { value; provenance_class; asserted_by = caller_identity; asof; valid_until })
+                                 | None, _ -> corrupt "fact entry has an unparseable value"
+                                 | _, None -> corrupt "fact entry has an unrecognized provenance_class")
+                             | _ -> corrupt "fact entry is missing a required field")
+                         | _ -> corrupt "fact entry must be a JSON object")
                        facts
                    in
                    apply_transaction t tx_id { timestamp; caller_identity } rows
-               | _ -> ())
-           | _ -> ()
+               | _ -> corrupt "transaction line is missing a required field")
+           | _ -> corrupt "transaction line must be a JSON object"
+         end
        done
      with End_of_file -> ());
     close_in ic
+  end
 
 let open_ ~(log_path : string) (cfg : config) : t =
   let t =
@@ -196,6 +195,13 @@ let open_ ~(log_path : string) (cfg : config) : t =
   List.iter (fun (id, pc) -> Hashtbl.replace t.channels id pc) cfg.caller_channels;
   replay_log t log_path;
   t.log_oc <- open_out_gen [ Open_append; Open_creat ] 0o644 log_path;
+  (* A second process opening the same log would replay the same
+     transactions this one already holds in memory, then both append to
+     the same file with interleaved, unordered tx_ids -- an exclusive,
+     non-blocking lock over the whole file turns that corruption into an
+     immediate, explicit startup failure instead. *)
+  (try Unix.lockf (Unix.descr_of_out_channel t.log_oc) Unix.F_TLOCK 0
+   with Unix.Unix_error _ -> failwith (Printf.sprintf "%s is already locked by another factlog process" log_path));
   t
 
 (* --- assertion pipeline --- *)
@@ -219,6 +225,18 @@ type assert_error =
   | Quote_not_in_source of { declared : Core.provenance_class; effective : Core.provenance_class }
   | Value_not_supported_by_quote of { declared : Core.provenance_class; effective : Core.provenance_class }
 
+(* A validated-but-not-yet-committed fact. [pf_asof] stays an option
+   all the way to [commit] rather than being pre-resolved to a sentinel
+   float here -- 0.0 is a legitimate Unix-epoch [asof] a caller could
+   genuinely send, so collapsing "unset" into 0.0 would silently
+   overwrite that caller's real value with [now] at commit time. *)
+type pending_fact = {
+  pf_value : Core.value;
+  pf_provenance_class : Core.provenance_class;
+  pf_asof : float option;
+  pf_valid_until : float option;
+}
+
 let allowed_attributes (t : t) : string list = Hashtbl.fold (fun k _ acc -> k :: acc) t.schema []
 
 let value_matches_kind (entry : attribute_schema_entry) (v : Core.value) : bool =
@@ -234,7 +252,7 @@ let value_matches_kind (entry : attribute_schema_entry) (v : Core.value) : bool 
    when/whether to commit, which is what makes batch atomicity possible:
    every input in a batch is validated before any of them is written. *)
 let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : string option) (input : assert_input) :
-    (fact_row, assert_error) result =
+    (pending_fact, assert_error) result =
   if input.entity = "" then Error Missing_entity
   else if input.attribute = "" then Error Missing_attribute
   else
@@ -263,23 +281,23 @@ let validate_one (t : t) ~(caller_max : Core.provenance_class) ~(source_text : s
                         else Error (Value_not_supported_by_quote { declared = input.declared_provenance_class; effective }))
           in
           Result.map
-            (fun () ->
-              {
-                value = input.value;
-                provenance_class = effective;
-                asserted_by = "";
-                (* filled in by the committer with the real caller_identity *)
-                asof = Option.value input.asof ~default:0.0;
-                valid_until = input.valid_until;
-              })
+            (fun () -> { pf_value = input.value; pf_provenance_class = effective; pf_asof = input.asof; pf_valid_until = input.valid_until })
             source_span_ok
 
-let commit (t : t) ~(caller_identity : string) ~(now : float) (validated : (string * string * fact_row) list) : assert_ok =
+let commit (t : t) ~(caller_identity : string) ~(now : float) (validated : (string * string * pending_fact) list) : assert_ok =
   let tx_id = t.next_tx_id in
   let rows =
     List.map
-      (fun ((e, a, row) : string * string * fact_row) ->
-        (e, a, { row with asof = (if row.asof = 0.0 then now else row.asof); asserted_by = caller_identity }))
+      (fun ((e, a, pf) : string * string * pending_fact) ->
+        ( e,
+          a,
+          {
+            value = pf.pf_value;
+            provenance_class = pf.pf_provenance_class;
+            asserted_by = caller_identity;
+            asof = Option.value pf.pf_asof ~default:now;
+            valid_until = pf.pf_valid_until;
+          } ))
       validated
   in
   let tx = { timestamp = now; caller_identity } in
@@ -287,6 +305,10 @@ let commit (t : t) ~(caller_identity : string) ~(now : float) (validated : (stri
   output_string t.log_oc (Yojson.Safe.to_string (transaction_line_to_json (tx_id, tx, List.map (fun (e, a, r) -> (e, a, r)) rows)));
   output_char t.log_oc '\n';
   flush t.log_oc;
+  (* [flush] only moves the OCaml buffer into the OS page cache -- a
+     committed transaction is reported to the caller as durable, so it
+     must actually survive a crash/power loss before this returns. *)
+  Unix.fsync (Unix.descr_of_out_channel t.log_oc);
   {
     transaction_id = tx_id;
     timestamp = tx.timestamp;
