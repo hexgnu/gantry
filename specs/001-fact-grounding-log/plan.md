@@ -41,7 +41,7 @@ Clingo/Z3/reasoning-backend integration work.
 
 **Storage**: In-memory two-table structure (an EAVT-ordered fact index, and a transaction/provenance log), durable via a flat append-only log file replayed on startup, plus two startup-loaded, operator-managed tables (Attribute Schema, Caller Channel) — see [data-model.md](./data-model.md) and research.md's Storage engine choice.
 
-**Testing**: `dune test` (inline expect-tests + property tests over the append-only/time-travel invariants) for `lib/factlog`; contract tests in `lib/mcp` against the stdin/stdout JSON schemas in `/contracts/`; a lightweight JS test runner (e.g. `node --test`) for `shim/gantry-mcp/`'s thin protocol-translation layer — kept minimal since there's no business logic there to test beyond "does it pass through faithfully."
+**Testing** (as built — no ppx_expect/inline expect-tests anywhere, contrary to this plan's original sketch): `dune runtest` runs `lib/factlog/test/test_factlog.ml` (unit checks plus qcheck property tests over the append-only/time-travel invariants, e.g. "a later assertion never changes an earlier transaction's as-of value"), `lib/mcp/test/test_mcp.ml` (decode-layer golden tests: raw request JSON straight into `Mcp.handle`, pinning the fail-closed contract — wrong-typed fields are named errors, never silent defaults — the epoch-seconds timestamp rule, and the `enum_value_not_allowed` error family), and a cram test on `bin/mcp` (`fail_closed.t`); `node --test` covers `shim/gantry-mcp/`'s protocol/transport layer (8 tests incl. child-death and call-timeout handling).
 
 **Target Platform**: Developer workstation (Linux/macOS), run as two local long-lived processes chained over stdio — the TypeScript shim speaks real MCP to the agent on one stdio pair, and its own small JSON contract to the OCaml `bin/mcp` binary on the other (research.md's Transport section) — matches the spec's "local-first, single-node" scope (FR-011).
 
@@ -88,7 +88,7 @@ specs/001-fact-grounding-log/
 lib/
 ├── core/                   # existing — shared GADT IR (ground/is_current, Core.value,
 │                           # Core.decimal), reused here for Fact value/provenance shapes
-├── factlog/                # THIS FEATURE — currently a one-line stub (ADR-0021); becomes:
+├── factlog/                # THIS FEATURE — was a one-line stub at plan time (ADR-0021); now built (plus lib/factlog/test/):
 │   ├── dune
 │   ├── factlog.ml          # Fact index + Transaction log tables (append-only write path,
 │   │                       # current/as-of/history/provenance read paths), Attribute Schema
@@ -99,7 +99,7 @@ lib/
 │                           # core.mli/decide.mli already established this session — a
 │                           # caller gets a Fact only via assert_fact's own validation path,
 │                           # not by constructing one directly
-├── mcp/                    # THIS FEATURE — currently a one-line stub (ADR-0021); becomes:
+├── mcp/                    # THIS FEATURE — was a one-line stub at plan time (ADR-0021); now built (mcp.ml + mcp.mli, plus lib/mcp/test/):
 │   ├── dune                # depends on factlog (not infer/decide — this feature doesn't
 │   │                       # touch either)
 │   └── mcp.ml              # translates factlog's OCaml API to/from the stdin/stdout JSON

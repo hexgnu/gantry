@@ -85,6 +85,18 @@ let config_of_json (j : Yojson.Safe.t) : Factlog.config =
                                   | None -> fail (Printf.sprintf "attribute %S has unrecognized max_provenance_class %S" attribute s))
                               | Some _ -> fail (Printf.sprintf "attribute %S: max_provenance_class must be a string" attribute)
                             in
+                            (* factlog.mli's invariant: allowed_values required (Some) iff
+                               value_kind = Enum_kind. An enum with no allowed_values can
+                               never accept ANY value and every assert against it fails
+                               with a misleading value_kind_mismatch; allowed_values on a
+                               non-enum kind is dead config the operator believes is
+                               enforced. Both are startup failures, not runtime surprises. *)
+                            (match (value_kind, allowed_values) with
+                            | Factlog.Enum_kind, None ->
+                                fail (Printf.sprintf "attribute %S is enum-kinded but has no allowed_values (required for enum)" attribute)
+                            | (Factlog.Str_kind | Factlog.Num_kind | Factlog.Bool_kind), Some _ ->
+                                fail (Printf.sprintf "attribute %S has allowed_values but is not enum-kinded (allowed_values is only legal on enum)" attribute)
+                            | Factlog.Enum_kind, Some _ | (Factlog.Str_kind | Factlog.Num_kind | Factlog.Bool_kind), None -> ());
                             Factlog.{ attribute; value_kind; allowed_values; unit_; max_provenance_class })
                     | _ -> fail "each attribute entry requires attribute and value_kind")
                 | _ -> fail "each attribute entry must be a JSON object")
@@ -113,15 +125,86 @@ let config_of_json (j : Yojson.Safe.t) : Factlog.config =
       Factlog.{ schema_version; attributes; caller_channels }
   | _ -> fail "config must be a JSON object"
 
+(* The built-in default schema applies only when NO path was supplied.
+   A path that WAS given but can't be read (typo'd, missing, a
+   directory, bad permissions) is an operator error and must fail fast:
+   silently falling back to the demo schema would erase the operator's
+   provenance ceilings. Open directly and handle the error rather than
+   Sys.file_exists-then-open: the check-then-open gap is a TOCTOU
+   window, and file_exists is true for directories too (which the old
+   code then crashed reading). *)
 let load_config ~(schema_path : string option) : Factlog.config =
   let raw =
     match schema_path with
-    | Some p when Sys.file_exists p -> In_channel.with_open_text p In_channel.input_all
-    | _ -> default_schema_json
+    | None -> default_schema_json
+    | Some p -> (
+        try In_channel.with_open_text p In_channel.input_all
+        with Sys_error msg -> failwith (Printf.sprintf "cannot read schema config %S: %s" p msg))
   in
   config_of_json (Yojson.Safe.from_string raw)
 
+(* One request line may be at most this many bytes. input_line has
+   already buffered the line by the time we see it, but rejecting here
+   still keeps an oversized line out of the parser (where deep nesting
+   is a stack-overflow vector) and bounds response work. *)
+let max_request_bytes = 8 * 1024 * 1024
+
+let error_envelope ~error ~message : Yojson.Safe.t =
+  `Assoc [ ("ok", `Bool false); ("error", `Assoc [ ("error", `String error); ("message", `String message) ]) ]
+
+(* Raised when stdout is gone (the shim/parent closed its end). With
+   SIGPIPE ignored that surfaces as Sys_error from the write; it means
+   no one is listening anymore, so it is a clean shutdown like
+   End_of_file on stdin, not an error. *)
+exception Stdout_closed
+
+let write_response_line (s : string) : unit =
+  try
+    print_string s;
+    print_newline ();
+    flush stdout
+  with Sys_error _ -> raise Stdout_closed
+
+(* The whole per-request path (parse -> handle -> serialize) runs under
+   a catch-all: one hostile request (deep nesting overflowing the
+   parser's stack, a value yojson's writer refuses to serialize) must
+   cost that request an internal_error envelope, never the server. The
+   fallback envelopes are built from plain strings (plus an id that
+   already survived a parse), so serializing THEM cannot itself raise.
+   Stack_overflow is an ordinary catchable exception in OCaml and is
+   exactly one of the exploits this guards against.
+
+   Request-id echo (contracts/mcp-wire.md): the shim correlates
+   responses by id, not arrival order -- under positional matching one
+   stray stdout line permanently misattributes every later response.
+   The id is echoed verbatim when the request carried one; an id-less
+   request (bare-stdin debugging) gets an id-less response. A line that
+   cannot be parsed at all has no recoverable id, so its error response
+   is id-less too -- the shim treats that as a poisoned stream and dies,
+   which is the policy, not a bug. *)
+let response_text store now (line : string) : string =
+  if String.length line > max_request_bytes then
+    Yojson.Safe.to_string
+      (error_envelope ~error:"request_too_large"
+         ~message:(Printf.sprintf "request line is %d bytes; the maximum is %d" (String.length line) max_request_bytes))
+  else
+    match Yojson.Safe.from_string line with
+    | exception Yojson.Json_error msg -> Yojson.Safe.to_string (error_envelope ~error:"decode_failure" ~message:msg)
+    | exception exn -> Yojson.Safe.to_string (error_envelope ~error:"internal_error" ~message:(Printexc.to_string exn))
+    | envelope -> (
+        let id = match envelope with `Assoc fields -> List.assoc_opt "id" fields | _ -> None in
+        let with_id response =
+          match (id, response) with Some id, `Assoc fields -> `Assoc (("id", id) :: fields) | _, response -> response
+        in
+        match Yojson.Safe.to_string (with_id (Mcp.handle store now envelope)) with
+        | text -> text
+        | exception exn -> Yojson.Safe.to_string (with_id (error_envelope ~error:"internal_error" ~message:(Printexc.to_string exn))))
+
 let () =
+  (* Without this, the parent closing its read end kills the process
+     with SIGPIPE mid-write; ignoring it turns that into the Sys_error
+     that write_response_line treats as clean shutdown. *)
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let schema_path = if Array.length Sys.argv > 1 then Some Sys.argv.(1) else Sys.getenv_opt "GANTRY_FACTLOG_SCHEMA" in
   let log_path = Option.value (Sys.getenv_opt "GANTRY_FACTLOG_LOG") ~default:"factlog.jsonl" in
   let config = load_config ~schema_path in
@@ -131,14 +214,6 @@ let () =
       let line = input_line stdin in
       if String.trim line <> "" then (
         let now = Unix.gettimeofday () in
-        let response =
-          match Yojson.Safe.from_string line with
-          | exception Yojson.Json_error msg ->
-              `Assoc [ ("ok", `Bool false); ("error", `Assoc [ ("error", `String "decode_failure"); ("message", `String msg) ]) ]
-          | envelope -> Mcp.handle store now envelope
-        in
-        print_string (Yojson.Safe.to_string response);
-        print_newline ();
-        flush stdout)
+        write_response_line (response_text store now line))
     done
-  with End_of_file -> ()
+  with End_of_file | Stdout_closed -> ()

@@ -8,6 +8,31 @@ Proves the three user stories in [spec.md](./spec.md) end-to-end once `gantry-fa
 - The shim builds and is runnable: `npm install && npm run build` in `shim/gantry-mcp/`.
 - Any MCP-capable client (Claude Code, Claude Desktop, or a minimal test harness calling the eight tools in `contracts/mcp-tools.md` directly) pointed at the `shim/gantry-mcp/` process — the shim is what speaks MCP to the client; it spawns `bin/mcp` itself as a child process (`contracts/mcp-wire.md`), the client never talks to `bin/mcp` directly.
 
+### Environment variables
+
+Set in the MCP client config's `env` for the shim process:
+
+- `GANTRY_CALLER_IDENTITY` (required) — the registered caller-channel
+  identity for this session. The shim refuses to start without it, and
+  injects it into every identity-carrying call, overriding any
+  `caller_identity` the model supplies — identity is operator
+  configuration, never model input. (The `caller_identity` values shown
+  in the scenarios below are what gets recorded; when running through
+  the shim they come from this variable, not from the tool call.)
+- `GANTRY_BIN_MCP_PATH` (optional) — path to the `bin/mcp` executable;
+  defaults to `../../_build/default/bin/mcp/main.exe` relative to the
+  shim.
+- `GANTRY_CALL_TIMEOUT_MS` (optional) — per-call timeout for the shim's
+  calls into `bin/mcp`; default 30000.
+
+Read by `bin/mcp` itself:
+
+- `GANTRY_FACTLOG_SCHEMA` — path to the schema JSON (alternatively
+  passed as `bin/mcp`'s first CLI argument, which takes precedence).
+- `GANTRY_FACTLOG_LOG` — path to the append-only log file; defaults to
+  `factlog.jsonl` in the working directory (gitignored at the repo
+  root).
+
 ## Scenario A — reconstruct what was known at decision time (User Story 1, P1)
 
 1. Call `assert_fact(entity="claim_42", attribute="amount", value=62000, caller_identity="agent-session-1", provenance_class="attested")`. Note the returned `transaction_id` as `T1`.
