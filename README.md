@@ -10,17 +10,24 @@ GSL spec -> INFER (typed grounding gate) -> SOLVE/reason (pluggable, shelled out
 ```
 
 - **Infer** — ground raw/LLM-extracted input into a GADT-indexed IR that
-  encodes "grounded before trusted" as a type-level state machine
-  (`ungrounded -> grounded -> decide_approved`), not a runtime convention
-  — see [ADR-0011](docs/adr/0011-ocaml-as-primary-language.md).
+  encodes "grounded before trusted" as a type-level state machine, not a
+  runtime convention — see
+  [ADR-0011](docs/adr/0011-ocaml-as-primary-language.md) and
+  [ADR-0019](docs/adr/0019-gadt-phase-lattice.md) (four phases; 2 of 4 —
+  `ungrounded`, `grounded` — implemented in `lib/core` today;
+  `reasoning_candidate`/`decide_approved` are not yet types).
 - **Solve / reason** — a pluggable, shelled-out reasoning backend (Clingo/
   Z3 today; possibly an LLM-based reasoning agent later) whose output must
   re-enter the typed gate before anything downstream trusts it — see
   [ADR-0013](docs/adr/0013-reasoning-agent-pluggable-backend.md).
-- **Decide** — apply business/compliance policy via a native,
-  DMN-inspired decision-table engine with full execution traces, plus
-  mandatory structural checks (exhaustiveness, non-overlap, non-
-  contradiction) on the rule set itself.
+- **Decide** — apply business/compliance policy natively. What exists
+  today (`lib/decide`): two requirement kinds (min-clearance threshold,
+  required-evidence-present) evaluated over grounded, currency-checked
+  facts, with exhaustiveness enforced by `-warn-error` variant matching.
+  The DMN-style decision-table engine and the per-version structural
+  checks (exhaustiveness/non-overlap/non-contradiction,
+  [ADR-0017](docs/adr/0017-decide-stage-v2-structural-soundness.md)) are
+  design, not code yet.
 
 A prior fourth stage (Prove, via Lean 4 proof certificates) was dropped
 from v1 — see [ADR-0012](docs/adr/0012-drop-prove-lean4-stage.md) for why
@@ -33,9 +40,35 @@ original Rust decision in
 
 ## Status
 
-Pre-implementation. This repo currently holds the architecture decisions,
-pipeline specification, and market/competitive research that precede
-writing the engine — see the links below before writing code against it.
+Implementation underway. Specs 001 (fact grounding log), 002 (grounding
+benchmark, Decide axis), and 003 (telecom field compliance / the Decide
+kernel) have landed as working, tested code. The GSL frontend
+(`lib/lang`) and the full pipeline binary (`bin/cli`) do not exist yet.
+
+## What runs today
+
+- `bin/decide` — the Decide kernel as a stdin/stdout JSON process
+  (specs/003): two requirement kinds, exact-decimal comparison, and a
+  stop-work gate — facts that fail grounding or currency are reported to
+  the caller as `dropped_facts` and force `cannot_evaluate` where they
+  could matter, never a cheerful verdict from the survivors.
+- `bin/mcp` — the fact-grounding log (specs/001, `lib/factlog` +
+  `lib/mcp`) behind a stdin/stdout JSON loop, fronted by the MCP
+  protocol shim in `shim/gantry-mcp/` (TypeScript; it spawns `bin/mcp`
+  as a child process).
+- `benchmarks/grounding/` — Python harness benchmarking the Decide axis
+  (specs/002). The canonical run artifact is committed as
+  `benchmarks/grounding/report-decide-committed.json`; mutable
+  `report-*.json` outputs stay gitignored.
+- `bin/cli` — stub; prints "pipeline not yet implemented".
+
+## Build & test
+
+```
+mise run setup   # opam switch (OCaml 5.3.0) + dune/yojson/qcheck, shim npm install, benchmark venv
+mise run build   # dune build
+mise run test    # dune runtest + shim npm build/test + benchmark pytest
+```
 
 ## Beachhead
 
@@ -64,17 +97,19 @@ see ADR-0024 for why a live relationship beat it.
   build-vs-adopt analysis is Rust-crate-specific, predating ADR-0011's
   OCaml switch.**
 - `lib/` / `bin/` — the dune workspace per
-  [ADR-0021](docs/adr/0021-dune-workspace-layout.md) (`lib/core` ·
-  `lib/lang` · `lib/infer` · `lib/decide` · `lib/reasoning_backend` ·
-  `lib/factlog` · `lib/mcp` · `bin/cli`), superseding the pre-OCaml-switch
-  Cargo workspace (ADR-0008, removed). `lib/core`, `lib/decide`, and
-  `lib/reasoning_backend` hold real spike logic; the rest are
-  doc-comment stubs awaiting their feature (`lib/factlog` is spec 001,
-  `lib/infer`'s `ground`/`is_current` currently lives in `lib/core` as a
-  pre-ADR-0021 spike, not yet moved).
-- `bin/spike/` — throwaway spikes validating specific ADR claims against
-  real compilers/solvers/models, not the production pipeline binary
-  (that's `bin/cli`).
+  [ADR-0021](docs/adr/0021-dune-workspace-layout.md) (see its shipped-
+  layout amendment). Real, tested code: `lib/core` (grounding gate +
+  exact decimal), `lib/decide`, `lib/factlog` (append-only EAVT fact
+  log, spec 001), `lib/mcp` (tool handlers binding factlog only),
+  `lib/jsondec` (fail-closed JSON decoding), `lib/reasoning_backend`
+  (Clingo subprocess adapter, spike scope). Doc-comment stubs: `lib/lang`,
+  `lib/infer` (`ground`/`is_current` still live in `lib/core`). `bin/`
+  holds four executables: `bin/decide` and `bin/mcp` (working,
+  cram-tested), `bin/cli` (stub), `bin/spike` (throwaway ADR-validation
+  spikes).
+- `shim/gantry-mcp/` — TypeScript MCP shim fronting `bin/mcp`
+  (protocol/transport only, no fact-log logic).
+- `benchmarks/grounding/` — spec 002's Python benchmark harness.
 - `examples/` — worked GSL programs (currently illustrative of target
   syntax, not yet parseable — see `insurance_claim_routing.gsl`).
 

@@ -1,3 +1,28 @@
 [tools]
 "github:potassco/clingo" = "latest"
 opam = { version = "latest", asset_pattern = "opam-*-{gnu_arch}-{os}" }
+
+[tasks.setup]
+description = "Create the local opam switch (./_opam) and install OCaml deps; shim and benchmark deps too"
+run = """
+opam switch create . 5.3.0 -y || true
+opam install dune yojson qcheck -y
+cd shim/gantry-mcp && npm install
+cd ../../benchmarks/grounding && python3 -m venv .venv && .venv/bin/pip install 'pytest>=8.0' 'requests>=2.31' 'deepeval>=3.0'
+"""
+
+[tasks.build]
+description = "Build the OCaml workspace"
+run = """
+eval "$(opam env)"
+dune build
+"""
+
+[tasks.test]
+description = "dune runtest + shim build/test + benchmark pytest"
+run = """
+eval "$(opam env)"
+dune runtest
+cd shim/gantry-mcp && npm run build && npm test
+cd ../../benchmarks/grounding && .venv/bin/python -m pytest
+"""

@@ -1,7 +1,12 @@
 # ADR-0019: Full GADT Phase Lattice and Inter-Phase Checking Contracts
 
 ## Status
-Proposed
+Accepted
+
+Implementation status (2026-12-21): 2 of 4 phases implemented —
+`ungrounded`/`grounded` plus `ground`/`is_current` exist in `lib/core`;
+`ReasoningCandidate`/`DecideApproved` and `invoke_backend`/`decide` as
+specified here do not exist as types/functions yet.
 
 ## Context
 [ADR-0011](0011-ocaml-as-primary-language.md) sketched three phases

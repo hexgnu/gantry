@@ -1,7 +1,15 @@
 # ADR-0022: Rule-Set Versioning and Deterministic-Replay Semantics
 
 ## Status
-Proposed
+Accepted
+
+Implementation status (2026-12-21): content-hash version identity is
+unimplemented. `Decide.evaluate` takes `rule_set_version` as a free-form
+string label that is echoed into the verdict, not derived from compiled
+IR (no compiled IR exists yet — `lib/lang` is a stub), and no
+hash-keyed store of structural-soundness results exists. What IS
+implemented from this ADR: exact-decimal arithmetic (`Core.decimal`,
+mantissa/scale, never float) in the one replay-sensitive comparison.
 
 ## Context
 [ADR-0012](0012-drop-prove-lean4-stage.md) named "deterministic replay"

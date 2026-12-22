@@ -1,7 +1,13 @@
 # ADR-0018: Fact Provenance-Class and Validity-Window Representation
 
 ## Status
-Proposed
+Accepted
+
+Implementation note (2026-12-21): in the shipped fact log
+(`lib/factlog`), `supersedes` is not a stored field on the record — it
+is derived at read time from assertion order (the previous record for
+the same entity/attribute pair, by transaction order). Same observable
+semantics, no denormalized pointer to keep consistent.
 
 ## Context
 [ADR-0012](0012-drop-prove-lean4-stage.md) made fact freshness/provenance

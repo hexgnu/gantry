@@ -1,7 +1,9 @@
 // Worked example referenced by docs/spec/pipeline-spec.md §5.
 // NOTE: GSL syntax is not yet implemented/parseable — this file documents
-// the target syntax for gantry-lang's grammar work, per ADR-0010's choice
-// of insurance underwriting/claims as the v1 beachhead vertical.
+// the target syntax for gantry-lang's grammar work. The insurance framing
+// is historical: ADR-0010 (insurance beachhead) is superseded by ADR-0024
+// (telecom field compliance); this stays as the GSL illustration, not
+// current vertical targeting.
 
 fact Claim(claim_id: Str, policy_id: Str, amount: Decimal, loss_type: Str)
 fact Policy(policy_id: Str, state: Str, coverage_limit: Decimal, status: Str)
@@ -35,7 +37,12 @@ policy ClaimRouting {
   row 4: default                                                    -> route = "manual_review"
 }
 
-invariant NoApprovalWithoutActivePolicy:
-    forall claim_id.
-      ClaimRouting(claim_id).route == "auto_approve"
-      -> ActivePolicyClaim(claim_id).
+// --- POST-V1 ONLY: `invariant` is excluded from v1's grammar (ADR-0012
+// dropped the Prove stage; ADR-0016 defers this block kind to v1.1+/v2).
+// In v1 the same property is a per-rule-set-version structural-soundness
+// check through the Solve boundary, not a per-decision proof.
+//
+// invariant NoApprovalWithoutActivePolicy:
+//     forall claim_id.
+//       ClaimRouting(claim_id).route == "auto_approve"
+//       -> ActivePolicyClaim(claim_id).

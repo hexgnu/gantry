@@ -1,7 +1,8 @@
 # ADR-0011: OCaml as the Primary Implementation Language
 
 ## Status
-Proposed
+Accepted — Amended by [ADR-0019](0019-gadt-phase-lattice.md) (the phase
+lattice is four phases, not the three sketched here)
 
 ## Context
 [ADR-0002](0002-rust-as-primary-language.md) chose Rust, reasoning that (a)

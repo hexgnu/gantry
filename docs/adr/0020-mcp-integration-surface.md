@@ -1,7 +1,7 @@
 # ADR-0020: MCP Tool Server as Gantry's Primary Integration Surface
 
 ## Status
-Proposed
+Accepted
 
 ## Context
 [ADR-0011](0011-ocaml-as-primary-language.md) cited "Gantry is not

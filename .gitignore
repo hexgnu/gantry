@@ -1,3 +1,6 @@
 .DS_Store
 /_opam
 /_build
+/factlog.jsonl
+.env
+.env.*

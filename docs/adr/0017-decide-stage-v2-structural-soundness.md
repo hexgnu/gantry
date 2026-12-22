@@ -1,10 +1,17 @@
 # ADR-0017: Decide Stage v2 — Native Policy Engine + Mandatory Structural-Soundness Check
 
 ## Status
-Proposed — Supersedes [ADR-0006](0006-decide-stage-native-policy-engine.md);
+Accepted — Supersedes [ADR-0006](0006-decide-stage-native-policy-engine.md);
 Amended by [ADR-0022](0022-ruleset-versioning-deterministic-replay.md)
 (closes this ADR's own open question below: the check is cached per
 rule-set-version hash, not re-run on every deploy)
+
+Implementation status (2026-12-21): unimplemented. `lib/decide` today is
+two hardcoded requirement kinds with exhaustive variant matching
+(`-warn-error`), not a decision-table engine; no structural-soundness
+check (exhaustiveness/non-overlap/non-contradiction) runs anywhere, and
+`Decide.evaluate` takes a free-form `rule_set_version` string label, not
+a checked version (see ADR-0022's own implementation-status note).
 
 ## Context
 [ADR-0006](0006-decide-stage-native-policy-engine.md) committed to a

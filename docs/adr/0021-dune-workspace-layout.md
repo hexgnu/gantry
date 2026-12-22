@@ -1,7 +1,29 @@
 # ADR-0021: Dune Workspace Layout
 
 ## Status
-Proposed — Supersedes [ADR-0008](0008-repo-workspace-structure.md)
+Accepted — Supersedes [ADR-0008](0008-repo-workspace-structure.md)
+
+Shipped-layout amendment (2026-12-21) — deltas between the tree below
+and what actually exists, none of which changes the core decision (one
+dune workspace, `lib/` + `bin/`, subprocess isolation in
+`reasoning_backend`):
+
+- `bin/` holds four executables, not one: `bin/decide` (specs/003's
+  Decide kernel over stdin/stdout JSON), `bin/mcp` (specs/001's fact-log
+  process, same shape), `bin/cli` (still the future full-pipeline
+  binary, today a stub), and `bin/spike` (throwaway ADR-validation
+  spikes).
+- `lib/jsondec` was added: a small fail-closed JSON decoding library
+  (yojson only), shared by `bin/decide` and `lib/mcp`.
+- `lib/mcp` binds `factlog` only (deps: `core`, `factlog`, `jsondec`,
+  `yojson`), not the "thin binding layer over infer/decide/factlog"
+  sketched below — `infer`/`decide` aren't exposed over MCP yet.
+- `shim/gantry-mcp/` (TypeScript) is the non-OCaml MCP protocol shim
+  fronting `bin/mcp` — a top-level sibling project, per this ADR's own
+  rule that non-OCaml components live outside `lib`/`bin` (under `shim/`
+  rather than the `backends/` naming reserved for reasoning backends).
+- `benchmarks/grounding/` (Python, specs/002) likewise lives outside the
+  OCaml workspace.
 
 ## Context
 [ADR-0008](0008-repo-workspace-structure.md) laid out a Cargo workspace,

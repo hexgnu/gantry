@@ -1,6 +1,10 @@
 # Gantry Pipeline Specification (v0 draft)
 
-Status: draft, pre-implementation. This is the ground-truth document for
+Status: draft, partially implemented — `lib/core` implements the
+grounding gate (2 of 4 lattice phases, see §3 note), `lib/decide` a
+minimal Decide kernel (specs/003), `lib/factlog`/`lib/mcp` the fact log
+(specs/001); the GSL frontend and Solve wiring do not exist yet. This is
+the ground-truth document for
 the Fact/Term IR and the stage lowerings, governed by
 [ADR-0016](../adr/0016-unified-pipeline-dsl-v2.md) (supersedes ADR-0003),
 [ADR-0017](../adr/0017-decide-stage-v2-structural-soundness.md)
@@ -160,6 +164,9 @@ ChoiceRule ::= Head: {Atom..}  <-  Body: Atom*,  Prefer: Term[phase]?   // ASP-o
 // `ground()`, and only become `DecideApproved` by passing through the
 // Decide-stage's checking function. Not a convention; a type.
 Phase       ::= Ungrounded | Grounded | ReasoningCandidate | DecideApproved
+// Implementation status (2026-12-21): 2 of 4 implemented — lib/core has
+// `ungrounded`/`grounded` (with `ground`/`is_current` as the only
+// constructors); ReasoningCandidate/DecideApproved are not types yet.
 
 Provenance  ::= { asserted_by: CallerId, asserted_at: Timestamp,
                    provenance_class: Measured | Attested | Derived | LlmExtracted,
@@ -244,12 +251,13 @@ claim is auto-approved against an inactive policy" via the §4
 structural-soundness check, in place of the dropped per-decision Lean4
 certificate (ADR-0012) — directly answering the kind of question a
 NAIC-bulletin-driven state insurance regulator would ask of an insurer's
-AI-assisted claims process. (The insurance framing here is inherited from
-ADR-0010 and is itself under live reconsideration — see ADR-0009/0010's
-status; this worked example hasn't been revised to a different vertical
-pending that decision.)
+AI-assisted claims process. (The insurance framing is inherited from
+ADR-0010, which has since been superseded: the beachhead is telecom field
+compliance per ADR-0024, and the first shipped Decide kernel —
+specs/003 — is telecom-shaped. This worked example is kept as the GSL
+illustration it always was, not current vertical targeting.)
 
-Next concrete step: turn this sketch into a parseable example under
-`/examples/insurance_claim_routing.gsl` once `gantry-lang`'s grammar is
-implemented enough to accept it (tracked as implementation work, not a
+The sketch exists on disk as `/examples/insurance_claim_routing.gsl`,
+still illustrative only — `gantry-lang`'s grammar is unimplemented, so
+no `.gsl` file is parseable yet (tracked as implementation work, not a
 spec question).

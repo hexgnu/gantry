@@ -1,7 +1,7 @@
 # ADR-0024: Beachhead Vertical — Telecom Field Compliance
 
 ## Status
-Proposed — Supersedes [ADR-0010](0010-beachhead-vertical-insurance.md)
+Accepted — Supersedes [ADR-0010](0010-beachhead-vertical-insurance.md)
 
 ## Context
 [ADR-0010](0010-beachhead-vertical-insurance.md) picked insurance

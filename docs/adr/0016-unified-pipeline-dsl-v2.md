@@ -1,7 +1,13 @@
 # ADR-0016: Unified Specification Language Compiling to Infer/Solve/Decide (Prove Dropped) — v2
 
 ## Status
-Proposed — Supersedes [ADR-0003](0003-unified-pipeline-dsl.md)
+Accepted — Supersedes [ADR-0003](0003-unified-pipeline-dsl.md)
+
+Implementation status (2026-12-21): the GADT phase lattice this ADR
+depends on is 2 of 4 phases implemented — `ungrounded`/`grounded` exist
+in `lib/core`; `reasoning_candidate`/`decide_approved` do not exist as
+types yet (see [ADR-0019](0019-gadt-phase-lattice.md)). GSL itself
+(`lib/lang`) is an unimplemented stub.
 
 ## Context
 [ADR-0003](0003-unified-pipeline-dsl.md) committed to a single spec
