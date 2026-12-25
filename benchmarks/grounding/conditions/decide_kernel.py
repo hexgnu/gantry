@@ -26,21 +26,43 @@ def _wire_request(scenario: Scenario) -> dict:
     }
 
 
+def call_decide(payload: dict, *, timeout_s: int = 10) -> tuple[dict, int]:
+    """(result, latency_ms), the raw subprocess call shared by
+    DecideKernel.run() (one Scenario) and the Case axis's per-requirement
+    calls (specs/005-bench-of-benchmarks): result is bin/decide's
+    verdict dict on success, or its {"error": ...} dict on a decode
+    failure (contracts/decide-cli-contract.md): the caller distinguishes
+    by the "error" key's presence, never by exception."""
+    payload_json = json.dumps(payload)
+    start = time.monotonic()
+    # bin/decide exits nonzero on decode errors while still writing error JSON
+    # to stdout; callers handle that via the "error" key, so no check=True.
+    proc = subprocess.run(  # noqa: S603
+        [str(BIN_DECIDE)], input=payload_json, capture_output=True, text=True, timeout=timeout_s, check=False
+    )
+    latency_ms = int((time.monotonic() - start) * 1000)
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        # Not a contract failure (those are always valid JSON on stdout
+        # per contracts/decide-cli-contract.md); an uncaught exception
+        # in the binary itself would print a bare backtrace to stderr
+        # with empty stdout, which json.loads would otherwise report as
+        # an opaque "Expecting value: line 1 column 1", discarding the
+        # one piece of information that explains what actually happened.
+        raise RuntimeError(
+            f"bin/decide produced non-JSON stdout (exit {proc.returncode}): {e}\nstderr: {proc.stderr}"
+        ) from e
+    return out, latency_ms
+
+
 class DecideKernel(Condition):
     id = "decide_kernel"
     axis = "decide"
     has_tool_trust_metric = False  # bare decide_kernel has no agent-loop step
 
     def run(self, scenario: Scenario) -> RawResponse:
-        payload = json.dumps(_wire_request(scenario))
-        start = time.monotonic()
-        # bin/decide exits nonzero on decode errors while still writing error JSON
-        # to stdout; the error branch below handles that, so no check=True.
-        proc = subprocess.run(  # noqa: S603
-            [str(BIN_DECIDE)], input=payload, capture_output=True, text=True, timeout=10, check=False
-        )
-        latency_ms = int((time.monotonic() - start) * 1000)
-        out = json.loads(proc.stdout)
+        out, latency_ms = call_decide(_wire_request(scenario))
         if "error" in out:
             # A decode error from bin/decide is a harness bug (malformed scenario
             # authoring), not a scenario outcome: surface it loudly, don't

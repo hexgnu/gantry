@@ -4,21 +4,32 @@
    construction). *)
 
 (* The two static .lp programs are checked-in files read at runtime, not
-   embedded source. But a path relative to the repo root (right for
+   embedded source. A path relative to the repo root (right for
    `dune exec`, which inherits the invoker's real cwd) is not the same
    path relative to a test's cwd (`dune runtest` runs each test inside
    its own mirrored _build/default/... directory, at a depth that varies
    per executable). Baking a dune-computed workspace-root string in at
    build time doesn't fix this either: %{workspace_root} is itself
    resolved relative to the rule's own directory, for build
-   reproducibility, not as a portable absolute path. Instead: search
-   upward from wherever this executable actually lives for the known
-   repo-relative suffix. That works unchanged for both invocation styles
-   and at any directory depth, since dune always mirrors the full source
-   tree under one common build root; the real _build
-   directory sits directly under the real repo root, so climbing enough
-   parents from a test's _build/default/... working directory reaches
-   the genuine checked-in file, not a build-mirrored copy. *)
+   reproducibility, not as a portable absolute path.
+
+   Search upward for the known repo-relative suffix from the directory
+   containing THIS RUNNING EXECUTABLE ([Sys.executable_name], which
+   OCaml resolves via /proc/self/exe on Linux and is therefore absolute
+   and correct even when invoked via a bare PATH lookup or a relative
+   "./"), never from [Sys.getcwd ()]. An earlier revision searched from
+   the caller's cwd: a caller who runs this binary from an
+   attacker-writable directory containing its own
+   lib/reasoning_backend/decide/{soundness,evidence_plan}.lp could make
+   it load a different program than the checked-in one, confirmed by
+   constructing exactly that (a planted evidence_plan.lp with the
+   #minimize removed produced a silently-wrong, non-minimum plan, exit
+   0, structurally indistinguishable from a legitimate one). Anchoring
+   on the executable's own real location closes that: dune always
+   mirrors the full source tree under one common build root, so
+   climbing enough parents from wherever the compiled binary actually
+   sits reaches the genuine checked-in file, regardless of the
+   caller's cwd. *)
 let find_repo_relative (suffix : string) : string =
   let rec search dir =
     let candidate = Filename.concat dir suffix in
@@ -27,17 +38,23 @@ let find_repo_relative (suffix : string) : string =
       let parent = Filename.dirname dir in
       if parent = dir then
         failwith
-          (Printf.sprintf "could not locate %s by searching upward from %s"
-             suffix (Sys.getcwd ()))
+          (Printf.sprintf
+             "could not locate %s by searching upward from the running \
+              executable's directory (%s)"
+             suffix dir)
       else search parent
   in
-  search (Sys.getcwd ())
+  search (Filename.dirname Sys.executable_name)
 
+(* Lazy, not resolved at module-init time: a binary that links this
+   module only to call [plan_evidence_capture] (bin/decide-solve, which
+   deliberately never exposes [check_soundness]) must not pay the cost
+   of resolving, or risk failing on, a program file it will never read. *)
 let soundness_program_path =
-  find_repo_relative "lib/reasoning_backend/decide/soundness.lp"
+  lazy (find_repo_relative "lib/reasoning_backend/decide/soundness.lp")
 
 let evidence_plan_program_path =
-  find_repo_relative "lib/reasoning_backend/decide/evidence_plan.lp"
+  lazy (find_repo_relative "lib/reasoning_backend/decide/evidence_plan.lp")
 
 (* --- shared plumbing --- *)
 
@@ -50,11 +67,15 @@ let decimal_to_asp_term (d : Core.decimal) : string = Core.string_of_decimal d
    place either capability talks to run_clingo, no second copy. *)
 let run_with_facts ~(program_path : string) ~(facts : string list)
     ~(timeout_s : int) : Reasoning_backend.status =
-  let temp_path = Filename.temp_file "gantry_solve_" ".lp" in
+  (* open_temp_file is mkstemp-shaped (O_CREAT|O_EXCL, 0600): matches
+     reasoning_backend.ml's own sibling temp-file call. An earlier
+     revision used Filename.temp_file (path only) followed by a
+     separate open_out, a create-then-reopen-by-path window this
+     avoids. *)
+  let temp_path, oc = Filename.open_temp_file "gantry_solve_" ".lp" in
   Fun.protect
     ~finally:(fun () -> try Sys.remove temp_path with Sys_error _ -> ())
     (fun () ->
-      let oc = open_out temp_path in
       List.iter
         (fun f ->
           output_string oc f;
@@ -146,7 +167,8 @@ type contradiction =
 type soundness_result = Sound | Unsound of contradiction
 
 (* A requirement's kind-specific scope: (kind, entity, attribute, param).
-   [param] is the decimal string for Min_clearance, a fixed placeholder
+   [param] is the decimal string for Min_clearance, "min_feet:max_feet"
+   (both decimal strings, joined) for Range_clearance, a fixed placeholder
    for Required_evidence_present (which has no numeric parameter at all).
    Driven entirely by [Decide.requirement]'s existing fields, no new
    fields invented on [requirement] itself. *)
@@ -155,17 +177,28 @@ let scope_of (req : Decide.requirement) : string * string * string * string =
   match req with
   | Decide.Min_clearance { entity; measured_attribute; min_feet; _ } ->
       (kind, entity, measured_attribute, decimal_to_asp_term min_feet)
+  | Decide.Range_clearance { entity; measured_attribute; min_feet; max_feet; _ }
+    ->
+      ( kind,
+        entity,
+        measured_attribute,
+        Printf.sprintf "%s:%s"
+          (decimal_to_asp_term min_feet)
+          (decimal_to_asp_term max_feet) )
   | Decide.Required_evidence_present { entity; evidence_kind; _ } ->
       (kind, entity, evidence_kind, "n/a")
 
 let clause_of (req : Decide.requirement) : string =
   match req with
   | Decide.Min_clearance { clause; _ }
-  | Decide.Required_evidence_present { clause; _ } ->
+  | Decide.Required_evidence_present { clause; _ }
+  | Decide.Range_clearance { clause; _ } ->
       clause
 
 let param_name_of_kind (kind : string) : string =
-  if kind = "min_clearance" then "min_feet" else "n/a"
+  if kind = "min_clearance" then "min_feet"
+  else if kind = "range_clearance" then "min_feet:max_feet"
+  else "n/a"
 
 (* Clingo string literals: quote, and double any embedded quote. Clause/
    entity/attribute text here is controlled vocabulary (clause ids,
@@ -193,7 +226,9 @@ let check_soundness ~(rule_set_version : string)
      Decide.evaluate's own shape. *)
   let facts = soundness_facts declared in
   let status =
-    run_with_facts ~program_path:soundness_program_path ~facts ~timeout_s
+    run_with_facts
+      ~program_path:(Lazy.force soundness_program_path)
+      ~facts ~timeout_s
   in
   Result.map
     (fun (atoms, _cost) ->
@@ -277,7 +312,9 @@ let plan_evidence_capture (open_reqs : open_requirement list) ~(timeout_s : int)
   let arr = Array.of_list open_reqs in
   let facts = evidence_facts arr in
   let status =
-    run_with_facts ~program_path:evidence_plan_program_path ~facts ~timeout_s
+    run_with_facts
+      ~program_path:(Lazy.force evidence_plan_program_path)
+      ~facts ~timeout_s
   in
   Result.map
     (fun (atoms, _cost) ->

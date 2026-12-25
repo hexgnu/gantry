@@ -17,7 +17,19 @@
   (:standard -warn-error +8+26+27+32..39+60)))
 
 (test
+ (name test_decide_range_clearance)
+ (libraries core decide testkit)
+ (flags
+  (:standard -warn-error +8+26+27+32..39+60)))
+
+(test
  (name test_solve_soundness)
+ (libraries core decide reasoning_backend unix testkit)
+ (flags
+  (:standard -warn-error +8+26+27+32..39+60)))
+
+(test
+ (name test_solve_soundness_range_clearance)
  (libraries core decide reasoning_backend unix testkit)
  (flags
   (:standard -warn-error +8+26+27+32..39+60)))

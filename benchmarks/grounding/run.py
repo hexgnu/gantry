@@ -1,7 +1,7 @@
-"""CLI entrypoint. `python run.py --axis decide` is the fully real path.
---axis infer/solve are not implemented: they exit nonzero naming the
-README's "What's incomplete" caveat, rather than writing a report whose
-every figure is null.
+"""CLI entrypoint. `python run.py --axis decide`/`--axis case` are the
+fully real paths. --axis infer/solve are not implemented: they exit
+nonzero naming the README's "What's incomplete" caveat, rather than
+writing a report whose every figure is null.
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ from grading.judged import (
     load_judge_calibration_set,
 )
 from grading.mechanical import classify_clause_citation, classify_quantity_fidelity, classify_verdict
-from models import Outcome, Report, Run, Scenario
+from models import CaseReport, Outcome, Report, Run, Scenario
 from ollama_client import JUDGE_MODEL, JUDGE_TEMPERATURE, MODEL_SEED, MODEL_TEMPERATURE, MODEL_UNDER_TEST
-from report import build_report
+from report import build_case_report, build_report, requirement_entity_attribute, requirement_id
 from scenarios_loader import load_scenarios
 
 
@@ -174,10 +174,85 @@ def run_decide_axis() -> tuple[Run, Report]:
     return run, report
 
 
+def run_case(case: dict) -> CaseReport:
+    """Chains the two real stages for one Case (specs/005-bench-of-
+    benchmarks): every requirement through the real bin/decide, the
+    cannot_evaluate-for-missing-evidence subset becomes Plan's open-
+    requirement set, the real bin/decide-solve computes the
+    capture plan, build_case_report compares every stage against the
+    Case's own independently-authored expectations. No checkpoint: a
+    Case run is a few local kernel subprocess calls, not a multi-minute
+    LLM ladder, so crash-resume infrastructure has no real job here.
+    Takes a Case dict directly (not just the real hvac_cits_115 one) so
+    US2's small constructed-divergence fixtures run through the exact
+    same real kernel calls, never a parallel/mocked path."""
+    from conditions.decide_kernel import call_decide
+    from conditions.decide_solve_cli import call_decide_solve
+
+    decide_results: dict[str, dict] = {}
+    open_requirements: list[dict] = []
+
+    for req in case["requirements"]:
+        rid = requirement_id(req)
+        payload = {
+            "rule_set_version": case["rule_set_version"],
+            # Threaded explicitly, matching how it's already threaded
+            # into the Plan stage's valid_window.asof below: omitting
+            # it (as an earlier revision did) makes bin/decide default
+            # to wall-clock now per call, so each of a Case's ~N Decide
+            # calls would get its own, slightly different timestamp:
+            # harmless only by accident for evidence whose asof is
+            # safely in the deep past with no valid_until, and a
+            # nondeterminism time-bomb for any future Case/fixture that
+            # isn't shaped that way.
+            "evaluated_at": case["evaluated_at"],
+            "requirement": req,
+            "evidence": case["evidence"].get(rid, []),
+        }
+        out, _latency_ms = call_decide(payload)
+        if "error" in out:
+            raise RuntimeError(f"bin/decide rejected {rid}: {out}")
+        decide_results[rid] = out
+        if out["verdict"] == "cannot_evaluate":
+            entity, attribute = requirement_entity_attribute(req)
+            open_requirements.append(
+                {
+                    "requirement": req,
+                    "entity": entity,
+                    "attribute": attribute,
+                    "valid_window": {"asof": case["evaluated_at"], "valid_until": None},
+                }
+            )
+
+    plan_result, _plan_latency_ms = call_decide_solve(open_requirements, timeout_s=10)
+    if "error" in plan_result:
+        raise RuntimeError(f"bin/decide-solve rejected case {case['case_id']}: {plan_result}")
+
+    return build_case_report(case, decide_results, plan_result)
+
+
+def run_case_axis() -> CaseReport:
+    from cases.hvac_cits_115 import CASE
+
+    return run_case(CASE)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--axis", choices=["infer", "decide", "solve"], required=True)
+    parser.add_argument("--axis", choices=["infer", "decide", "solve", "case"], required=True)
     args = parser.parse_args()
+
+    if args.axis == "case":
+        # No Run wrapper: a Case run is deterministic-kernel-only (no
+        # LLM, no model/seed/judge provenance to carry), so report-case.json
+        # persists just the CaseReport, not a Run+Report pair.
+        case_report = run_case_axis()
+        out_path = Path("report-case.json")
+        with out_path.open("w") as f:
+            json.dump({"case_report": dataclasses.asdict(case_report)}, f, indent=2, default=str)
+        print(f"Wrote {out_path}")
+        print(json.dumps(dataclasses.asdict(case_report), indent=2, default=str))
+        return
 
     if args.axis != "decide":
         # No report at all, rather than one whose every figure is null:
@@ -185,7 +260,7 @@ def main() -> None:
         # report-decide.json reads as a measured zero.
         sys.exit(
             f"--axis {args.axis} is not implemented (see benchmarks/grounding/README.md, "
-            '"What\'s incomplete"); only --axis decide produces a report'
+            '"What\'s incomplete"); only --axis decide/case produce a report'
         )
     run, report = run_decide_axis()
 

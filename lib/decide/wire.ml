@@ -191,13 +191,39 @@ let requirement_of_json (json : Yojson.Safe.t) :
           require_string fields "evidence_kind" >>= fun evidence_kind ->
           Ok
             (Decide.Required_evidence_present { clause; entity; evidence_kind })
+      | "range_clearance" -> (
+          require_string fields "measured_attribute"
+          >>= fun measured_attribute ->
+          require_string fields "min_feet" >>= fun min_feet_str ->
+          require_string fields "max_feet" >>= fun max_feet_str ->
+          match
+            ( Core.decimal_of_string min_feet_str,
+              Core.decimal_of_string max_feet_str )
+          with
+          | Some min_feet, Some max_feet ->
+              Ok
+                (Decide.Range_clearance
+                   { clause; entity; measured_attribute; min_feet; max_feet })
+          | None, _ ->
+              Error
+                (decode_error "invalid_field"
+                   ~message:
+                     (Printf.sprintf "min_feet %S is not a valid decimal"
+                        min_feet_str))
+          | _, None ->
+              Error
+                (decode_error "invalid_field"
+                   ~message:
+                     (Printf.sprintf "max_feet %S is not a valid decimal"
+                        max_feet_str)))
       | other ->
           Error
             (decode_error "invalid_requirement_kind"
                ~message:
                  (Printf.sprintf
                     "unknown requirement kind %S (expected one of: \
-                     min_clearance, required_evidence_present)"
+                     min_clearance, required_evidence_present, \
+                     range_clearance)"
                     other)))
   | _ ->
       Error

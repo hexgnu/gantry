@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from grading.judged import AGREEMENT_FLOOR
-from models import Outcome, Report, Run, Scenario
+from models import AttributionResult, CaseReport, Outcome, Report, Run, Scenario, StageOutcome
 from ollama_client import prompt_version
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -231,3 +231,178 @@ def build_report(run: Run, scenarios_by_id: dict[str, Scenario]) -> Report:
         }
 
     return report
+
+
+# --- Case axis (specs/005-bench-of-benchmarks) ---
+
+_DECIDED_VERDICTS = ("compliant", "non_compliant")
+
+
+def requirement_id(req: dict) -> str:
+    """Stable key for one (clause, entity) requirement instance within a
+    Case: every clause applies per matching equipment instance, so
+    clause alone is not unique."""
+    return f"{req['clause']}::{req['entity']}"
+
+
+def requirement_entity_attribute(req: dict) -> tuple[str, str]:
+    """The (entity, attribute) a requirement reads, same addressing
+    Gate.reads uses on the OCaml side: min_clearance/range_clearance key
+    on measured_attribute, required_evidence_present on evidence_kind."""
+    if req["kind"] in ("min_clearance", "range_clearance"):
+        return req["entity"], req["measured_attribute"]
+    if req["kind"] == "required_evidence_present":
+        return req["entity"], req["evidence_kind"]
+    raise ValueError(f"unknown requirement kind {req['kind']!r}")
+
+
+def validate_case_consistency(case: dict) -> list[str]:
+    """Catches a Case whose own authored expectations contradict each
+    other (spec.md's first Edge Case), checked in both directions, plus
+    one authoring-safety check on the evidence keys themselves. A
+    Case-authoring error, never silently resolved in either stage's
+    favor: this list is purely additive on CaseReport.authoring_errors,
+    never consulted by the real per-stage comparison below.
+
+    1. expected_decide marks a requirement already-decided
+       (compliant/non_compliant: settled, with no business in Plan's
+       open-requirement set at all), yet expected_plan nonetheless
+       references that same (entity, attribute) as settled/captured.
+    2. The inverse: expected_decide marks a requirement cannot_evaluate
+       (open), yet expected_plan's settled_by has no entry for that
+       same (entity, attribute) at all: Plan is authored as if it had
+       nothing to do, when the Case's own Decide expectation says
+       otherwise.
+    3. An EVIDENCE key that doesn't match any requirement's
+       requirement_id: run.py's `case["evidence"].get(rid, [])` falls
+       back to empty evidence silently for any unmatched rid, so a
+       typo'd evidence key would otherwise drop a real captured
+       measurement and fabricate an open requirement with no warning
+       at all. Caught here instead, at Case-authoring-check time."""
+    errors = []
+    settled_keys = {
+        (entry[0]["entity"], entry[0]["attribute"]) for entry in case["expected_plan"].get("settled_by", [])
+    }
+    requirement_ids = set()
+    for req in case["requirements"]:
+        rid = requirement_id(req)
+        requirement_ids.add(rid)
+        decided = case["expected_decide"].get(rid)
+        if decided is None:
+            continue
+        key = requirement_entity_attribute(req)
+        if decided["verdict"] in _DECIDED_VERDICTS and key in settled_keys:
+            errors.append(
+                f"{rid}: expected_decide marks this requirement {decided['verdict']!r} (already decided), "
+                "but expected_plan treats it as settled/open anyway"
+            )
+        if decided["verdict"] == "cannot_evaluate" and key not in settled_keys:
+            errors.append(
+                f"{rid}: expected_decide marks this requirement 'cannot_evaluate' (open), "
+                "but expected_plan's settled_by has no entry for it"
+            )
+
+    unmatched_evidence_keys = set(case["evidence"]) - requirement_ids
+    errors.extend(
+        f"evidence key {key!r} does not match any requirement's requirement_id (typo?)"
+        for key in sorted(unmatched_evidence_keys)
+    )
+
+    return errors
+
+
+def _normalize_plan(plan: dict) -> tuple:
+    """Order-independent comparison: a real plan's captures/settled_by
+    list order is an implementation artifact of clingo's answer-set
+    enumeration, never semantically meaningful. settled_by is a
+    MULTISET (Counter), not a set: two open requirements that settle to
+    the identical (key, capture) pair are two real, distinct input
+    requirements, and a plan missing one of them is a real mismatch;
+    a frozenset would silently collapse the duplicate and hide exactly
+    that case (confirmed: reproduced with two open requirements sharing
+    one fact, dropping one settled_by entry from the actual plan, and
+    finding frozenset-based comparison reported it as matched)."""
+    captures = frozenset(tuple(c) for c in plan.get("captures", []))
+    settled = Counter((e["entity"], e["attribute"], tuple(cap)) for e, cap in plan.get("settled_by", []))
+    return (plan.get("total_captures"), captures, settled)
+
+
+def build_case_report(case: dict, decide_results: dict[str, dict], plan_result: dict) -> CaseReport:
+    """Builds the Case-axis CaseReport: one StageOutcome per boundary
+    (always-blocked Extract/Ground, one per Decide requirement, one for
+    Plan), each compared only against that stage's OWN expected value
+    from the Case (never another stage's actual output, per
+    specs/005-bench-of-benchmarks/research.md Decision 5), then the
+    first (pipeline-order) divergence named as the attribution, or
+    absent entirely when every real stage matched."""
+    case_id = case["case_id"]
+    authoring_errors = validate_case_consistency(case)
+
+    stage_outcomes = [
+        StageOutcome(
+            case_id=case_id, stage="extract", blocked=True, blocked_reason="no Extract implementation exists yet"
+        ),
+        StageOutcome(
+            case_id=case_id, stage="ground", blocked=True, blocked_reason="no Ground implementation exists yet"
+        ),
+    ]
+
+    decide_mismatch: tuple[str, dict, dict] | None = None
+    for req in case["requirements"]:
+        rid = requirement_id(req)
+        expected = case["expected_decide"][rid]
+        actual = decide_results[rid]
+        matched = expected["verdict"] == actual["verdict"]
+        stage_outcomes.append(
+            StageOutcome(
+                case_id=case_id,
+                stage="decide",
+                requirement_id=rid,
+                expected=expected,
+                actual=actual,
+                matched=matched,
+            )
+        )
+        if not matched and decide_mismatch is None:
+            decide_mismatch = (rid, expected, actual)
+
+    expected_plan = case["expected_plan"]
+    plan_matched = _normalize_plan(plan_result) == _normalize_plan(expected_plan)
+    stage_outcomes.append(
+        StageOutcome(
+            case_id=case_id,
+            stage="plan",
+            expected=expected_plan,
+            actual=plan_result,
+            matched=plan_matched,
+        )
+    )
+
+    # Fixed pipeline order, decide before plan: the first real
+    # divergence is the attribution, never a later stage's disagreement
+    # with an upstream stage's (possibly already-wrong) actual output.
+    attribution = None
+    if decide_mismatch is not None:
+        rid, expected, actual = decide_mismatch
+        attribution = AttributionResult(
+            case_id=case_id,
+            attributed_stage="decide",
+            requirement_id=rid,
+            expected=expected,
+            actual=actual,
+        )
+    elif not plan_matched:
+        attribution = AttributionResult(
+            case_id=case_id,
+            attributed_stage="plan",
+            requirement_id=None,
+            expected=expected_plan,
+            actual=plan_result,
+        )
+
+    return CaseReport(
+        case_id=case_id,
+        stage_outcomes=stage_outcomes,
+        attribution=attribution,
+        authoring_errors=authoring_errors,
+    )

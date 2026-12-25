@@ -41,6 +41,14 @@ retry mint a second transaction instead of deduplicating.
   $ echo '{"tool":"assert_fact","params":{"entity":"job_1","attribute":"status","value":"pending","caller_identity":"tester","provenance_class":"attested","idempotency_key":123}}' | GANTRY_FACTLOG_LOG=wire.jsonl ./main.exe good.json
   {"ok":false,"error":{"error":"invalid_field","message":"idempotency_key must be a JSON string"}}
 
+An explicit JSON null is rejected too, same as any other wrong-typed
+value (Jsondec.optional_string stays strict): a client that renders an
+unset key as `null` (the default for most typed serializers) must omit
+the key instead, never get silent dedup-protection loss.
+
+  $ echo '{"tool":"assert_fact","params":{"entity":"job_1","attribute":"status","value":"pending","caller_identity":"tester","provenance_class":"attested","idempotency_key":null}}' | GANTRY_FACTLOG_LOG=wire.jsonl ./main.exe good.json
+  {"ok":false,"error":{"error":"invalid_field","message":"idempotency_key must be a JSON string"}}
+
 Enum membership failure is its own error carrying the allowed list, not
 a value_kind_mismatch whose retry_instruction cannot be followed (the
 kind WAS right).

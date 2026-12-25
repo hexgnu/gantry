@@ -54,12 +54,24 @@ let optional_int fields k : (int option, decode_error) result =
         (decode_error "invalid_field"
            ~message:(Printf.sprintf "%s must be a JSON integer" k))
 
+let require_int fields k : (int, decode_error) result =
+  match field fields k with
+  | Some (`Int i) -> Ok i
+  | Some _ ->
+      Error
+        (decode_error "invalid_field"
+           ~message:(Printf.sprintf "%s must be a JSON integer" k))
+  | None ->
+      Error
+        (decode_error "missing_field"
+           ~message:(Printf.sprintf "%s is required" k))
+
 (* Why non-finite floats are rejected, and why an ISO string gets its
    own message, is documented in the .mli; this is the single
    implementation of "timestamps are Unix epoch seconds". *)
 let optional_timestamp fields k : (float option, decode_error) result =
   match field fields k with
-  | None -> Ok None
+  | None | Some `Null -> Ok None
   | Some (`Float f) when not (Float.is_finite f) ->
       Error
         (decode_error "invalid_field"

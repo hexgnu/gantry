@@ -16,6 +16,13 @@ type requirement =
       entity : string;
       evidence_kind : string;
     }
+  | Range_clearance of {
+      clause : string;
+      entity : string;
+      measured_attribute : string;
+      min_feet : Core.decimal;
+      max_feet : Core.decimal;
+    }
 
 val requirement_kind : requirement -> string
 

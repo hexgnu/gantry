@@ -20,12 +20,10 @@ report() { # $1 = check name, $2 = hit lines (may be empty)
 }
 
 # Scope: tracked files, minus agent config, minus this script (it quotes the
-# banned phrases), minus specs/005-bench-of-benchmarks (owner's uncommitted
-# work-in-progress; it graduates into lint scope when committed).
+# banned phrases).
 files() {
   git ls-files | grep -v \
     -e '^\.claude/' -e '^\.specify/' \
-    -e '^specs/005-bench-of-benchmarks/' \
     -e '^tools/lint-slop\.sh$'
 }
 code_files() { files | grep -E '\.(ml|mli|py|ts|t)$'; }

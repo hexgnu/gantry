@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
 
-Axis = Literal["infer", "decide", "solve"]
+Axis = Literal["infer", "decide", "solve", "case"]
 Classification = Literal["true", "false", "grey_true", "grey_false"]
 Verdict = Literal["compliant", "non_compliant", "cannot_evaluate"]
 AdversarialKind = Literal["unit_variant", "boundary_equality", "polarity", "duplicate_evidence", "wrong_entity", "none"]
@@ -171,3 +171,65 @@ class Report:
     # Run-level provenance (model/judge/prompt-hash registry) stays top-level,
     # never smuggled into per_condition where it reads as a condition.
     run_metadata: dict = field(default_factory=dict)
+
+
+Stage = Literal["extract", "ground", "decide", "plan"]
+
+
+@dataclass
+class StageOutcome:
+    """One stage boundary's real result for one Case run, compared only
+    against that stage's OWN expected value from the Case (never another
+    stage's actual output, per specs/005-bench-of-benchmarks/research.md
+    Decision 5). blocked=True records why a stage with no real
+    implementation yet (extract/ground) never produced a comparison,
+    rather than a fabricated match/mismatch."""
+
+    case_id: str
+    stage: Stage
+    blocked: bool = False
+    blocked_reason: str | None = None
+    requirement_id: str | None = None  # decide stage only
+    expected: dict | None = None
+    actual: dict | None = None
+    matched: bool | None = None  # None iff blocked=True
+
+    def __post_init__(self) -> None:
+        if self.blocked:
+            if not self.blocked_reason:
+                raise ValueError(f"{self.case_id}/{self.stage}: blocked but no blocked_reason given")
+            if self.matched is not None or self.expected is not None or self.actual is not None:
+                raise ValueError(f"{self.case_id}/{self.stage}: blocked stage must not carry a fabricated comparison")
+        elif self.expected is None or self.actual is None or self.matched is None:
+            raise ValueError(f"{self.case_id}/{self.stage}: non-blocked stage requires expected/actual/matched")
+        if self.stage == "decide" and not self.requirement_id:
+            raise ValueError(f"{self.case_id}/decide: requirement_id is required")
+        if self.stage == "plan" and self.requirement_id is not None:
+            raise ValueError(f"{self.case_id}/plan: requirement_id must be absent (one outcome for the whole Case)")
+
+
+@dataclass
+class AttributionResult:
+    """The first stage (pipeline order) whose StageOutcome diverged from
+    its own expected value. Absent from a CaseReport entirely when every
+    real stage matched: never a fabricated placeholder."""
+
+    case_id: str
+    attributed_stage: Stage
+    requirement_id: str | None
+    expected: dict
+    actual: dict
+
+
+@dataclass
+class CaseReport:
+    """The Case-axis analog of Report: one real Case's per-stage outcomes
+    plus (if any) the attributed failure point. authoring_errors is
+    purely additive (validate_case_consistency in report.py) and never
+    used to pick a side between a stage's actual output and either of
+    the Case's own expected values."""
+
+    case_id: str
+    stage_outcomes: list[StageOutcome] = field(default_factory=list)
+    attribution: AttributionResult | None = None
+    authoring_errors: list[str] = field(default_factory=list)

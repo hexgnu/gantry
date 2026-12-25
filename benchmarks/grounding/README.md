@@ -1,8 +1,11 @@
 # Grounding Benchmark (specs/002)
 
 Compares Gantry's symbolic grounding against LLM-only baselines, across
-three axes. **Only the Decide axis is implemented** in this pass. See
-"What's incomplete" below.
+three axes (Infer/Decide/Solve), plus a fourth **Case** axis
+(specs/005-bench-of-benchmarks) that chains the real Decide and Plan
+stages for one real standard and attributes failures to the first
+diverging stage. **Decide and Case are implemented**; Infer/Solve are
+not. See "What's incomplete" below.
 
 ## Decide-axis results (run `decide-1797904842`, 2026-12-21)
 
@@ -228,6 +231,30 @@ An earlier revision asserted the kernel must score *below* 98% on the
 easy subset, red by construction for a correct kernel, which is a
 check in the wrong direction, not a safeguard.
 
+## Case-axis results (specs/005-bench-of-benchmarks)
+
+`python run.py --axis case` runs the one real Case, HVAC CITS 115's
+six field-verifiable clauses (HVAC.1/2/3/4/6/8) against the real site
+fixture `datacenter01.lp`, through the real `bin/decide` (per
+requirement instance) and the real `bin/decide-solve` (the new CLI this
+feature adds for `Solve.plan_evidence_capture`, which had no process
+boundary before). HVAC.5/7/9 are excluded by name (process-only, needs
+a site-specific reference value, and photo-quality respectively; none
+are field-grounding concerns). Decide's `cannot_evaluate`-for-missing-
+evidence subset (3 of 15 requirement instances) becomes Plan's real
+open-requirement input, not a separately-reported figure. Every stage
+boundary gets its own recorded `StageOutcome`, compared only against
+that stage's own independently-authored expected value
+(`cases/hvac_cits_115.py`); when a Case's final result diverges, a
+backward walk over `["extract", "ground", "decide", "plan"]` names the
+first stage that actually diverged, with the specific actual-vs-expected
+values, proven correct in both directions (and against three edge
+cases: full agreement, a trivially empty plan, and a Case whose own
+authored expectations contradict each other) by
+`tests/test_case_attribution.py`'s constructed-divergence fixtures,
+never only by inspecting the one real Case, which currently reports
+full agreement end to end.
+
 ## Running it
 
 ```bash
@@ -235,11 +262,13 @@ cd benchmarks/grounding
 uv sync             # deps only (pyproject sets package = false); `mise run setup` at the repo root also does this
 mise run build      # from the repo root, first
 .venv/bin/python run.py --axis decide
+.venv/bin/python run.py --axis case    # no Ollama needed: both stages are real deterministic kernels
 .venv/bin/python -m pytest tests/
 ```
 
-Only `--axis decide` is implemented: `--axis infer` and `--axis solve`
-exit nonzero with an error naming this caveat until those axes exist.
+`--axis decide` and `--axis case` are implemented: `--axis infer` and
+`--axis solve` exit nonzero with an error naming this caveat until
+those axes exist.
 
 Requires a local Ollama server (`ollama serve`) with `qwen2.5:7b`
 (model under test) and `llama3.2:3b` (judge) pulled. Local models are
@@ -272,7 +301,24 @@ for the whole run if it lands under the 0.80 floor.
   `gantry-mcp` binary, which didn't exist yet as of this pass.
 - **Solve axis**: not implemented beyond the blocked-report path, same
   reasoning: genuinely blocked on `lib/reasoning_backend` being wired
-  into `Core.invoke_backend`.
+  into `Core.invoke_backend`. This is a *different* capability from the
+  Case axis's real Plan stage below: "Solve axis" names this still-
+  blocked generic backend-wiring concern (specs/002), never
+  `Solve.plan_evidence_capture` (specs/004, real since this pass's Case
+  axis), to avoid exactly the terminology collision that distinction
+  invites.
+- **Case axis's own gaps** (specs/005-bench-of-benchmarks): Extract and
+  Ground stay `blocked` with a named reason in every `StageOutcome`;
+  wiring either for real is separate, later work. `bin/decide-solve`
+  exposes only `plan_evidence_capture`; `Solve.check_soundness` has no
+  CLI boundary (its `range_clearance` coverage is tested directly at
+  the OCaml/`dune runtest` level instead,
+  `test_solve_soundness_range_clearance.ml`). Only one real Case
+  (`hvac_cits_115`) is authored; a second (the Level 3 DC power
+  guideline, CrimpAnalysis's PUB 77355) would need no redesign but
+  isn't built here. No crash-resume checkpoint for `--axis case`: a
+  Case run is a handful of local kernel subprocess calls, not a multi-
+  minute LLM ladder.
 - **FR-024's full statistical rigor** (`samples_per_scenario >= 3` as
   the *default*, not an opt-in): the harness supports k≥3 and computes
   a Wilson interval + consistency rate when it's used (`report.py`),

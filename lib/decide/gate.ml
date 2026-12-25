@@ -10,7 +10,8 @@ type fact_drop = { entity : string; attribute : string; reason : string }
 
 let reads (requirement : Decide.requirement) : string * string =
   match requirement with
-  | Decide.Min_clearance { entity; measured_attribute; _ } ->
+  | Decide.Min_clearance { entity; measured_attribute; _ }
+  | Decide.Range_clearance { entity; measured_attribute; _ } ->
       (entity, measured_attribute)
   | Decide.Required_evidence_present { entity; evidence_kind; _ } ->
       (entity, evidence_kind)
@@ -23,7 +24,8 @@ let drop_blocks (requirement : Decide.requirement) (d : fact_drop) : bool =
 
 let requirement_clause = function
   | Decide.Min_clearance { clause; _ }
-  | Decide.Required_evidence_present { clause; _ } ->
+  | Decide.Required_evidence_present { clause; _ }
+  | Decide.Range_clearance { clause; _ } ->
       clause
 
 let blocked_verdict (requirement : Decide.requirement)

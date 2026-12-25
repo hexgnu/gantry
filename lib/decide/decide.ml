@@ -36,10 +36,18 @@ type requirement =
       entity : string;
       evidence_kind : string;
     }
+  | Range_clearance of {
+      clause : string;
+      entity : string;
+      measured_attribute : string;
+      min_feet : Core.decimal;
+      max_feet : Core.decimal;
+    }
 
 let requirement_kind = function
   | Min_clearance _ -> "min_clearance"
   | Required_evidence_present _ -> "required_evidence_present"
+  | Range_clearance _ -> "range_clearance"
 
 (* One outcome per requirement, wrapped in one envelope, not three
    verdict constructors each repeating clause/rule_set_version/
@@ -89,7 +97,9 @@ let find_value (facts : evidence) ~(entity : string) ~(attribute : string) :
   | vs -> Error (Conflicting vs)
 
 let clause_of = function
-  | Min_clearance { clause; _ } | Required_evidence_present { clause; _ } ->
+  | Min_clearance { clause; _ }
+  | Required_evidence_present { clause; _ }
+  | Range_clearance { clause; _ } ->
       clause
 
 let evaluate ~(rule_set_version : string) ~(evaluated_at : float)
@@ -152,6 +162,33 @@ let evaluate ~(rule_set_version : string) ~(evaluated_at : float)
                            "measured clearance %sft is below the required %sft"
                            (Core.string_of_decimal measured)
                            (Core.string_of_decimal min_feet);
+                     })
+          | Ok other ->
+              cannot_evaluate ~clause
+                (Printf.sprintf "captured value %S is not a number"
+                   (Core.string_of_value other)))
+      | Range_clearance
+          { clause; entity; measured_attribute; min_feet; max_feet } -> (
+          match find_value facts ~entity ~attribute:measured_attribute with
+          | Error failure ->
+              absent_or_conflicting ~clause ~kind:measured_attribute ~entity
+                failure
+          | Ok (Core.Num measured) ->
+              if
+                Core.decimal_compare measured min_feet >= 0
+                && Core.decimal_compare measured max_feet <= 0
+              then envelope ~clause Compliant
+              else
+                envelope ~clause
+                  (Non_compliant
+                     {
+                       reason =
+                         Printf.sprintf
+                           "measured clearance %sft is outside the required \
+                            %sft-%sft range"
+                           (Core.string_of_decimal measured)
+                           (Core.string_of_decimal min_feet)
+                           (Core.string_of_decimal max_feet);
                      })
           | Ok other ->
               cannot_evaluate ~clause

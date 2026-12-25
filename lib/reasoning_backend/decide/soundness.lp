@@ -48,5 +48,37 @@ overlapping_scope(I1, I2) :-
     C1 != C2,
     P1 != P2.
 
+% Same reasoning, range_clearance: P is "min_feet:max_feet" (solve.ml's
+% scope_of), so two declarations with different ranges over the same
+% (entity, attribute) are exactly as ambiguous as two differing
+% min_clearance thresholds are.
+overlapping_scope(I1, I2) :-
+    requirement(I1, range_clearance, C1, E, A, P1),
+    requirement(I2, range_clearance, C2, E, A, P2),
+    I1 < I2,
+    C1 != C2,
+    P1 != P2.
+
+% Cross-kind: a min_clearance floor and a range_clearance window over
+% the SAME (entity, attribute) are two different compatibility tests
+% (">= X" vs "between Y and Z"), always ambiguous regardless of their
+% specific thresholds. Unlike same-kind/same-threshold declarations
+% under different clause ids, there is no reading of "different rule,
+% different criterion, same measurement" that isn't a contradiction.
+% Confirmed missing before this rule existed: a declared min_clearance
+% >=5ft and a range_clearance 2-3ft over the same vent's same measured
+% attribute reported Sound against real clingo.
+overlapping_scope(I1, I2) :-
+    requirement(I1, min_clearance, C1, E, A, _),
+    requirement(I2, range_clearance, C2, E, A, _),
+    I1 < I2,
+    C1 != C2.
+
+overlapping_scope(I1, I2) :-
+    requirement(I1, range_clearance, C1, E, A, _),
+    requirement(I2, min_clearance, C2, E, A, _),
+    I1 < I2,
+    C1 != C2.
+
 #show duplicate_clause/2.
 #show overlapping_scope/2.
